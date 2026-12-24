@@ -1,0 +1,13 @@
+{
+  "id": "tool-grep",
+  "name": "grep",
+  "version": "0.2.0-alpha.1",
+  "description": "Search file contents with a regex",
+  "command": "mini-harness-ext",
+  "args": [
+    "tool-grep"
+  ],
+  "defaultEnabled": false,
+  "env": [],
+  "settings": {}
+}
