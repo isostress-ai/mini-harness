@@ -1,0 +1,13 @@
+{
+  "id": "tool-write",
+  "name": "write",
+  "version": "0.2.0-alpha.1",
+  "description": "Write or overwrite a file",
+  "command": "mini-harness-ext",
+  "args": [
+    "tool-write"
+  ],
+  "defaultEnabled": true,
+  "env": [],
+  "settings": {}
+}
