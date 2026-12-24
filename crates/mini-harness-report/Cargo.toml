@@ -1,0 +1,9 @@
+[package]
+name = "mini-harness-report"
+version = "0.2.0-alpha.1"
+edition = "2021"
+description = "Audit log writer/reader, context report builder and terminal summary for mini-harness."
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
