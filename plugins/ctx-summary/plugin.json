@@ -1,0 +1,18 @@
+{
+  "id": "ctx-summary",
+  "name": "context summary",
+  "version": "0.2.0-alpha.1",
+  "description": "Summarize old messages near the context limit",
+  "command": "mini-harness-ext",
+  "args": [
+    "ctx-summary"
+  ],
+  "defaultEnabled": true,
+  "order": -10,
+  "env": [],
+  "settings": {
+    "thresholdPercent": 80,
+    "keepRecentMessages": 6,
+    "summaryMaxTokens": 1024
+  }
+}
