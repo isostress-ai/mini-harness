@@ -1,0 +1,13 @@
+{
+  "id": "tool-ls",
+  "name": "ls",
+  "version": "0.2.0-alpha.1",
+  "description": "List a directory",
+  "command": "mini-harness-ext",
+  "args": [
+    "tool-ls"
+  ],
+  "defaultEnabled": false,
+  "env": [],
+  "settings": {}
+}
