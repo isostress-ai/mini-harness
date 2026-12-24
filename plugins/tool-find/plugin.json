@@ -1,0 +1,13 @@
+{
+  "id": "tool-find",
+  "name": "find",
+  "version": "0.2.0-alpha.1",
+  "description": "Find files by name pattern",
+  "command": "mini-harness-ext",
+  "args": [
+    "tool-find"
+  ],
+  "defaultEnabled": false,
+  "env": [],
+  "settings": {}
+}
