@@ -1,10 +1,6 @@
 # mini-harness
 
-> 一个二进制、你自己的模型、可移植的数据目录。
-
-**mini-harness** 是一个极简的命令行编程 agent。它不注入 system prompt，不附带 skills，也不内置 MCP；内核只保留最小循环——把对话发给模型、执行模型请求的工具、把结果交还模型——其余能力（工具、上下文压缩、重试、权限、用量）全部由插件提供。模型可以是 OpenAI、Anthropic、DeepSeek，也可以是任何兼容 OpenAI 协议的本地服务。
-
-当前版本：**0.2.0-alpha.1**（插件体系、会话 v2、审计与导出）。
+**mini-harness** 是一个命令行 AI 编程 agent：内核负责对话循环与插件宿主，工具、上下文管理、重试、权限与用量等能力由插件提供；模型服务通过兼容协议接入。当前版本：**0.2.0-alpha.1**（插件体系、会话 v2、审计与导出）。
 
 - 仓库：<https://github.com/isostress-ai/mini-harness>
 - 协议与插件开发：[PLUGINS.md](PLUGINS.md)
@@ -12,42 +8,25 @@
 
 ## 目录
 
-- [特性](#特性)
-- [安装与构建](#安装与构建)
-- [快速开始](#快速开始)
-- [命令行选项](#命令行选项)
-- [运行模式与输出](#运行模式与输出)
-- [REPL 与命令](#repl-与命令)
-- [插件体系](#插件体系)
-- [工具](#工具)
-- [上下文估算与压缩](#上下文估算与压缩)
-- [重试与权限](#重试与权限)
-- [审计、`/context` 与 `/export`](#审计context-与-export)
-- [会话 v2 与 v1 迁移](#会话-v2-与-v1-迁移)
-- [数据目录布局](#数据目录布局)
-- [安全说明](#安全说明)
-- [库模式](#库模式)
-- [开发与测试](#开发与测试)
-- [从旧版升级](#从旧版升级)
-- [已知限制](#已知限制)
+[特性](#特性) · [安装与构建](#安装与构建) · [快速开始](#快速开始) · [命令行选项](#命令行选项) · [运行模式与输出](#运行模式与输出) · [REPL 与命令](#repl-与命令) · [插件体系](#插件体系) · [工具](#工具) · [上下文估算与压缩](#上下文估算与压缩) · [重试与权限](#重试与权限) · [审计、`/context` 与 `/export`](#审计context-与-export) · [会话 v2 与 v1 迁移](#会话-v2-与-v1-迁移)
+
+[数据目录布局](#数据目录布局) · [安全说明](#安全说明) · [库模式](#库模式) · [开发与测试](#开发与测试) · [从旧版升级](#从旧版升级) · [已知限制](#已知限制)
 
 ## 特性
 
-- **最小内核**：没有 system prompt、没有 skills、没有隐藏工具。模型看到什么，完全由会话消息、启用的插件和它们的工具 schema 决定。
 - **插件化**：13 个官方插件各自运行在独立子进程中，通过 stdin/stdout 上的 JSON-RPC（NDJSON）与内核通信；任意语言都可以写插件（见 [PLUGINS.md](PLUGINS.md)）。
-- **默认开箱可用**：默认启用 `read` / `write` / `edit` / `bash` 四个工具，以及上下文截断、自动摘要、重试三个行为插件。其余 6 个插件（`ls` / `grep` / `find`、压缩工具集、用量统计、权限确认）默认关闭，按需开启。
-- **可移植数据目录**：会话、审计日志、配置、插件状态都放在一个目录里（默认 `<可执行文件目录>/data`），`--data-dir` 可整体搬走。
-- **可审计**：每次模型请求/响应、每次钩子事件都写入 JSONL 审计日志；`/export` 导出上下文报告。
+- **默认启用的官方插件**：`read`、`write`、`edit`、`bash` 四个工具，以及上下文截断（`ctx-truncate`）、自动摘要（`ctx-summary`）、重试（`retry`）三个行为插件。其余 6 个插件（列目录、内容搜索、文件查找、压缩工具集、用量统计、权限确认）默认关闭，按需开启。
+- **Provider 协议**：支持 `openai`、`anthropic`、`deepseek` 三种协议；可用 `--base-url` 接入兼容协议的本地服务。
+- **数据目录与审计**：会话、审计日志、配置、插件状态集中在一个数据目录（默认 `<可执行文件目录>/data`，可用 `--data-dir` 指定）；每次模型请求/响应与钩子事件写入 JSONL 审计日志，`/export` 导出上下文报告。
 - **会话 v2**：消息与压缩记录统一为带 `seq` 的 entries；兼容读取旧版（schema 1）的会话文件并自动迁移。
-- **会话无关的命令模式**：`--command` 可以执行 `/help`、`plugins`、`/export json -`、`/compact` 等命令后直接退出，适合脚本化与冒烟测试。
-- **三种 provider 协议**：`openai`、`anthropic`、`deepseek`；本地端点（`localhost` / `127.0.0.1`）无需 API key。
+- **命令模式**：`--command` 可以执行 `/help`、`plugins`、`/export json -`、`/compact` 等命令后直接退出。
 
 ## 安装与构建
 
 ### 环境要求
 
 - Rust stable 工具链（`cargo` / `rustc`）。
-- 运行时无需额外依赖。`bash` 工具依赖系统的 `bash` 与 `timeout` 命令（Linux 自带；macOS 默认没有 `timeout`，见[已知限制](#已知限制)）。
+- 运行时依赖系统的 `bash` 与 `timeout` 命令（Linux 自带；macOS 默认没有 `timeout`，见[已知限制](#已知限制)）。
 
 ### 从源码构建
 
@@ -63,11 +42,7 @@ cargo build --release --workspace
 | `target/release/mini-harness-ext` | 官方插件统一入口：`mini-harness-ext <plugin-id>` |
 | `plugins/<id>/plugin.json` | 13 个官方插件的 manifest（供运行时发现） |
 
-从仓库直接运行时，插件默认从**可执行文件所在目录**的 `plugins/` 加载；`target/release/` 下没有 `plugins/`，所以要么加 `--plugin-dir plugins`，要么用打包脚本产出的发行包：
-
-```bash
-cargo run --release -- --plugin-dir plugins "你好"
-```
+从仓库直接运行时，插件默认从**可执行文件所在目录**的 `plugins/` 加载；`target/release/` 下没有 `plugins/`，因此需要加 `--plugin-dir plugins`（如 `cargo run --release -- --plugin-dir plugins "你好"`），或使用打包脚本产出的发行包。
 
 ### 打包发行版
 
@@ -75,26 +50,14 @@ cargo run --release -- --plugin-dir plugins "你好"
 ./scripts/package.sh
 ```
 
-脚本会：
+脚本执行以下步骤：
 
 1. 执行 `cargo build --release --workspace`；
 2. 清空并重建 `dist/`；
 3. 把 `mini-harness`、`mini-harness-ext`、`plugins/`、`README.md`、`PLUGINS.md`、`LICENSE` 复制到 `dist/mini-harness-<version>-<os>-<arch>/`；
 4. 打出 `dist/mini-harness-<version>-<os>-<arch>.tar.gz`。
 
-`<version>` 取自 `crates/mini-harness/Cargo.toml` 的 `[package] version`；`<os>` / `<arch>` 取自 `uname -s` / `uname -m`（如 `linux-x86_64`）。脚本可重复执行，每次都会重建 `dist/`。
-
-发行包使用方法：
-
-```bash
-tar xzf mini-harness-0.2.0-alpha.1-linux-x86_64.tar.gz
-cd mini-harness-0.2.0-alpha.1-linux-x86_64
-./mini-harness --version          # mini-harness 0.2.0-alpha.1
-./mini-harness --command plugins  # 应显示 7/13 enabled, 7 running
-./mini-harness --command help
-```
-
-发行包里 `mini-harness` 与 `plugins/` 同级，所以无需 `--plugin-dir`；数据默认落在可执行文件旁的 `data/`（`<exe_dir>/data`，在发行包目录内即 `./data/`），整个目录可以拷到别的机器继续用。
+`<version>` 取自 `crates/mini-harness/Cargo.toml` 的 `[package] version`；`<os>` / `<arch>` 取自 `uname -s` / `uname -m`（如 `linux-x86_64`）。脚本可重复执行，每次都会重建 `dist/`。发行包里 `mini-harness` 与 `plugins/` 同级，无需 `--plugin-dir`；数据默认落在可执行文件旁的 `data/`（`<exe_dir>/data`，在发行包目录内即 `./data/`），解压后可直接运行 `./mini-harness --command help`。
 
 ## 快速开始
 
@@ -109,12 +72,10 @@ export OPENAI_API_KEY=sk-...
 # DeepSeek
 export DEEPSEEK_API_KEY=sk-...
 ./mini-harness --provider deepseek --model deepseek-chat "解释一下 lib.rs"
-
 # Anthropic
 export ANTHROPIC_API_KEY=sk-ant-...
 ./mini-harness --provider anthropic --model <claude-model> "总结这个仓库"
-
-# 任意兼容 OpenAI 的本地服务（localhost 不需要 key）
+# 兼容 OpenAI 协议的本地服务（localhost 不需要 key）
 ./mini-harness --provider openai --base-url http://127.0.0.1:8000/v1 --model local-model "hi"
 ```
 
@@ -135,8 +96,6 @@ echo "只回答 ok" | ./mini-harness --print --model <model>
 ./mini-harness --resume <session-id> --command "export json -"
 ./mini-harness --no-plugins --model <model> "不调用工具，直接回答"
 ```
-
-不设 `--plugin-dir` 时，仓库内请这样运行以加载插件：`cargo run --release -- --plugin-dir plugins ...`，或直接使用打包后的 `dist/.../mini-harness`。
 
 ## 命令行选项
 
@@ -163,7 +122,7 @@ echo "只回答 ok" | ./mini-harness --print --model <model>
 | `--context-window <N>` | 上下文窗口大小（token），覆盖 `config.json`（默认 `128000`） |
 | `--plugin <PATH>` | 从显式 `plugin.json` 或包含它的目录加载插件（可重复；优先于目录发现） |
 | `--plugin-dir <DIR>` | 从该目录加载插件：每个子目录一个插件（默认 `<可执行文件目录>/plugins`；也可用 `MINI_HARNESS_PLUGIN_DIR`） |
-| `--no-plugins` | 不加载任何插件：没有工具、没有钩子、没有插件命令 |
+| `--no-plugins` | 不加载任何插件；工具、钩子与插件命令均不可用 |
 | `--enable <ID>` | 按 id 启用插件（可重复） |
 | `--disable <ID>` | 按 id 禁用插件（可重复） |
 | `-h`, `--help` | 打印帮助 |
@@ -252,65 +211,24 @@ anything else is sent to the model as a user message.
 
 ```bash
 mini-harness --command help
-mini-harness --command plugins
 mini-harness --command "export json -" --resume <session-id>
 mini-harness --resume <session-id> --command compact
-mini-harness --command "new"
 ```
 
 `--command` 中未知命令报错 `unknown command \`<name>\` (try /help)` 并以 `2` 退出；`quit` / `exit` 在命令模式下为空操作。`/compress` 在命令模式下需要 `--resume`。
 
-`/plugins` 实际输出示例：
+`/plugins` 实际输出示例（节选；实际会列出全部 13 个插件）：
 
 ```text
 plugins: 7/13 enabled, 7 running
   ctx-summary  running  context summary  0.2.0-alpha.1  commands=compact events=context
   ctx-truncate  running  context truncation  0.2.0-alpha.1  events=tool_result
   permission  disabled  permission  0.2.0-alpha.1
-  retry  running  retry  0.2.0-alpha.1  events=provider_error
-  tool-bash  running  bash  0.2.0-alpha.1  tools=1
-  tool-edit  running  edit  0.2.0-alpha.1  tools=1
   tool-find  disabled  find  0.2.0-alpha.1
-  tool-grep  disabled  grep  0.2.0-alpha.1
-  tool-ls  disabled  ls  0.2.0-alpha.1
-  tool-read  running  read  0.2.0-alpha.1  tools=1
-  tool-write  running  write  0.2.0-alpha.1  tools=1
-  usage  disabled  usage  0.2.0-alpha.1
   ctx-compress  disabled  context compression  0.2.0-alpha.1
 ```
 
-每行格式为 `  <id>  <state>  <name>  <version>  [tools=N] [commands=a,b] [events=x,y] [error: ...]`；`state` 为 `running`、`failed`、`exited`（启动后中途退出）或 `disabled`。排序按 `order` 再按目录名（`ctx-compress` 的 `order` 为 10，因此排在最后）。
-
-`/sessions`（与 `--list-sessions` 同格式）示例：
-
-```text
-6b2d6fed-e89eaec8  openai  mock  0 messages
-```
-
-`/status` 示例（无会话的命令模式）：
-
-```text
-session: (none)
-provider: openai
-model: none
-data: /path/to/data
-mode: command
-context: ~1 tokens / 128000 (0.0%)
-plugins: 7/13 enabled, 7 running
-tools: bash, edit, read, write
-```
-
-`/context` 示例（含一次自动摘要事件）：
-
-```text
-上下文：467 / 128000 tokens（0.4%）
-消息 7 条｜工具定义 4 个｜本轮请求 #5（2026-12-24T19:15:41Z）
-  user      4 条   179 字符
-  assistant 3 条   159 字符
-  tool      0 条   0 字符
-事件：19:15:41 compaction 保留 seq 5 起（移除 4 条）
-导出：/export json <data-dir>/audit/<id>.report.json
-```
+每行格式为 `  <id>  <state>  <name>  <version>  [tools=N] [commands=a,b] [events=x,y] [error: ...]`；`state` 为 `running`、`failed`、`exited`（启动后中途退出）或 `disabled`。排序按 `order` 再按目录名（`ctx-compress` 的 `order` 为 10，因此排在最后）。`/sessions` 与 `--list-sessions` 同格式；`/status` 输出会话、provider、model、数据目录、模式、上下文用量、插件与工具概况。
 
 ## 插件体系
 
@@ -334,8 +252,6 @@ tools: bash, edit, read, write
 | `permission` | 关 | 执行部分工具前请求确认 | 事件 `tool_call` |
 | `usage` | 关 | 按会话统计 token 用量；`/usage` | 命令 `usage`；事件 `turn_end` |
 
-默认启用 7 个：`tool-read`、`tool-write`、`tool-edit`、`tool-bash`、`ctx-truncate`、`ctx-summary`、`retry`。默认关闭 6 个：`tool-ls`、`tool-grep`、`tool-find`、`ctx-compress`、`usage`、`permission`。
-
 开启/关闭方式（优先级从低到高）：
 
 1. manifest 的 `defaultEnabled`；
@@ -347,8 +263,7 @@ tools: bash, edit, read, write
 ### 插件发现与加载
 
 - 先加载 `--plugin <PATH>` 显式指定的插件（`plugin.json` 文件或包含它的目录），再扫描插件目录。
-- 插件目录来源：`--plugin-dir <DIR>` > `MINI_HARNESS_PLUGIN_DIR` > `<可执行文件目录>/plugins`（仅当该目录存在时）。
-- 目录布局：`<plugin-dir>/<任意子目录>/plugin.json`（每个子目录一个插件）。
+- 插件目录来源：`--plugin-dir <DIR>` > `MINI_HARNESS_PLUGIN_DIR` > `<可执行文件目录>/plugins`（仅当该目录存在时）；目录布局为 `<plugin-dir>/<任意子目录>/plugin.json`（每个子目录一个插件）。
 - 发现后按 `(order, 目录名)` 排序；插件 id 重复时保留先发现者并告警；manifest 无效或目录缺少 `plugin.json` 时跳过并告警，不中断启动。
 - 所有启用的插件并行启动，初始化超时 10 秒；某个插件初始化失败会标记为 `failed`（记录 `error:` 与审计 `plugin_error`），其余插件继续运行。
 - 退出时先向所有运行中的插件发送 `session_shutdown` 事件，再 `shutdown` 请求、`exit` 通知并关闭 stdin；等待 1 秒后仍未退出的进程会被杀掉。
@@ -381,8 +296,8 @@ tools: bash, edit, read, write
 ### 插件命令与钩子
 
 - 插件的命令（如 `compact`、`usage`）以 `/compact`、`/usage` 出现在 REPL/帮助中，也可作为 `--command compact` 使用；输出通过 `ui.notify` 打印。
+- 插件命令名与内置命令或其他插件命令冲突时，该命令被忽略并在 stderr 告警（`command \`<name>\` conflicts and is ignored`）；内置命令包括 `help`、`status`、`sessions`、`tools`、`plugins`、`new`、`resume`、`context`、`export`、`compress`、`quit`。
 - 插件的钩子事件按启用顺序执行：`tool_call` 返回 `block: true` 可阻止执行（结果作为工具错误返回，其余情况放行）；`tool_result` 与 `message_end` 可返回 RFC 7386 JSON Merge Patch 修改结果或消息；`context` / `provider_error` 等可返回 `result` 供内核读取。详见 [PLUGINS.md](PLUGINS.md)。
-- 插件进程崩溃后，其提供的工具调用会失败并作为工具错误返回给模型，内核与其他插件继续运行；插件不会自动重启。
 
 ## 工具
 
@@ -408,7 +323,7 @@ tools: bash, edit, read, write
 | `absorb` | `ctx-compress` | `{ "ref": string, "summary": string }` | 吸收单条可见消息 |
 | `search_context` | `ctx-compress` | `{ "query": string, "limit"?: integer }` | 在压缩块摘要与被折叠原文中搜索 |
 
-`ctx-compress` 默认关闭；启用后，只有 `/compress` 命令需要它，日常对话可完全不用。其持久化状态在 `<data-dir>/plugins/ctx-compress/<sessionId>.json`。
+`ctx-compress` 默认关闭；启用后提供上述工具与 `/compress` 命令，日常对话不依赖它。其持久化状态在 `<data-dir>/plugins/ctx-compress/<sessionId>.json`。
 
 工具调用失败（未知工具、插件拒绝、插件不可用等）会以 `isError: true` 的工具结果返回给模型，模型可以继续下一步，不会中断回合。
 
@@ -434,16 +349,13 @@ tokens = max( ceil( (字符数(所有可见消息) + 字符数(工具定义)) / 
 - 渲染：模型看到的历史变为一条合成 user 消息 `[Earlier conversation summary]\n<summary>`，后接所有 `seq >= keptFromSeq` 的消息；`/context` 与 `/export` 中仍能看到完整原始 entries。
 - 触发时终端提示：`上下文已压缩：N 条旧消息 → 摘要（保留最近 M 条）`。
 - 设置：`plugins.settings.ctx-summary` 支持 `thresholdPercent`（默认 80）、`keepRecentMessages`（默认 6）、`summaryMaxTokens`（默认 1024）。
-
-### 手动 `/compact`
-
-`/compact [instructions]` 由 `ctx-summary` 提供：忽略阈值，立即对当前会话做一次摘要压缩；也可用 `mini-harness --resume <id> --command compact`。没有可压缩消息时输出 `没有可压缩的对话`。`/compact` 不可用时报错 `compact 命令不可用：ctx-summary 插件未启用`。
+- 手动：`/compact [instructions]` 由同插件提供，忽略阈值立即压缩；也可用 `mini-harness --resume <id> --command compact`。没有可压缩消息时输出 `没有可压缩的对话`；`/compact` 不可用时报错 `compact 命令不可用：ctx-summary 插件未启用`。
 
 ### 可逆压缩（`ctx-compress`，默认关闭）
 
 启用后提供 `context_status` / `compress` / `decompress` / `absorb` / `search_context` 五个工具与 `/compress [range]` 命令：
 
-- `/compress`（无参数）向模型注入固定指令，要求它调用 `compress` 压缩最早的可用区间；`/compress <range>` 指定区间（如 `m00010–m00030` 或 `b2`）。该命令本身不偷偷加 system prompt，压缩范围内容由模型填写。
+- `/compress`（无参数）向模型注入固定指令，要求它调用 `compress` 压缩最早的可用区间；`/compress <range>` 指定区间（如 `m00010–m00030` 或 `b2`）。该命令只注入固定指令，压缩范围内容由模型填写。
 - 压缩后的区间折叠为摘要，原文仍保留在插件状态文件里，可通过 `decompress` 恢复，或 `search_context` 检索。
 - 该插件与 `ctx-summary` 相互独立：前者是模型主动/命令触发的可逆压缩，后者是接近窗口上限时的自动摘要。
 
@@ -462,10 +374,6 @@ tokens = max( ceil( (字符数(所有可见消息) + 字符数(工具定义)) / 
 | 响应内容非法（`invalid`） | 否 | — |
 
 指数退避：`min(baseDelayMs × 2^(attempt-1), maxDelayMs)`，默认 `baseDelayMs: 1000`、`maxDelayMs: 30000`、`maxAttempts: 5`；内核另有第 10 次尝试的硬上限；`Retry-After` 会被限制在 `0..=maxDelayMs`。每次重试写入审计事件 `retry`（`{attempt, kind, status, delayMs}`）。
-
-```json
-{"type":"event","ts":"...","kind":"retry","detail":{"attempt":1,"delayMs":1000,"kind":"http","status":429}}
-```
 
 `--disable retry` 可关闭重试（此时可重试错误直接以失败结束回合）。
 
@@ -516,16 +424,6 @@ tokens = max( ceil( (字符数(所有可见消息) + 字符数(工具定义)) / 
 | `hook_error` | `{event, plugin, error}` | 内核（事件钩子调用失败，不中断回合） |
 | 自定义 | 任意 JSON | 插件调用 `audit.logEvent` |
 
-真实样例（`--no-stream`、默认 7 插件，一次 429 重试后成功；`tools` 只保留了一个定义并省略其余）：
-
-```json
-{"type":"request","ts":"2026-12-24T19:28:59Z","seq":1,"purpose":"agent","provider":"openai","model":"mock","endpoint":"http://127.0.0.1:18093/v1/chat/completions","params":{"maxTokens":null,"stream":false},"tools":[{"type":"function","function":{"name":"bash","description":"Run a bash command and return its combined output.","parameters":{"type":"object",...}}}],"messages":[{"role":"user","content":"hi"}],"messageSeqs":[1],"sessionId":"6b2d727b-448c9427"}
-{"type":"response","ts":"2026-12-24T19:28:59Z","requestSeq":1,"stopReason":"error","error":{"kind":"http","message":"API returned HTTP 429: {\"error\":{\"message\":\"rate limited\"}}","status":429},"usage":null,"durationMs":1}
-{"type":"event","ts":"2026-12-24T19:28:59Z","kind":"retry","detail":{"attempt":1,"kind":"http","status":429,"delayMs":1000}}
-{"type":"request","ts":"2026-12-24T19:29:00Z","seq":2,"purpose":"agent","provider":"openai","model":"mock","endpoint":"http://127.0.0.1:18093/v1/chat/completions","params":{"maxTokens":null,"stream":false},"tools":[...],"messages":[{"role":"user","content":"hi"}],"messageSeqs":[1],"sessionId":"6b2d727b-448c9427"}
-{"type":"response","ts":"2026-12-24T19:29:00Z","requestSeq":2,"stopReason":"stop","error":null,"usage":{"inputTokens":5,"outputTokens":2},"durationMs":0}
-```
-
 说明：`request.tools` 是完整的 OpenAI 风格 function 定义；`messages` 中的 `tool` 消息含 `tool_call_id`；`seq` 是审计内的请求序号，`messageSeqs` 是会话消息的 `seq`（`null` 表示由 compaction 生成的摘要消息）。失败的请求 `usage` 为 `null`；重试的 `retry` 事件由 `retry` 插件在决定重试后写入。
 
 ### `/context`
@@ -534,20 +432,7 @@ tokens = max( ceil( (字符数(所有可见消息) + 字符数(工具定义)) / 
 
 ### `/export` 与上下文报告
 
-`/export [json] [path|-]` 生成报告；只支持 JSON 格式（其他格式报 `unsupported export format \`<fmt>\`: only \`json\` is supported`）：
-
-```text
-/export                          # 写到 <data-dir>/audit/<sessionId>.report.json
-/export json report.json         # 写到指定路径
-/export json -                   # 打印到 stdout
-/export report.json              # 首词不是格式/`json` 时按路径处理
-```
-
-命令模式下需带会话：
-
-```bash
-mini-harness --resume <session-id> --command "export json -" | jq .stats
-```
+`/export [json] [path|-]` 生成报告；只支持 JSON 格式（其他格式报 `unsupported export format \`<fmt>\`: only \`json\` is supported`）。默认写到 `<data-dir>/audit/<sessionId>.report.json`；`-` 打印到 stdout；首词不是 `json` 时按路径处理。命令模式下需带会话，例如 `mini-harness --resume <session-id> --command "export json -" | jq .stats`。
 
 报告是“会话 + 审计”的合并视图，顶层字段：
 
@@ -561,57 +446,7 @@ mini-harness --resume <session-id> --command "export json -" | jq .stats
 | `events` | 审计 `event` 行原样（按时间顺序） |
 | `stats` | `{inputTokens, outputTokens, requests, toolCalls}`；`requests` 为请求数，`toolCalls` 为按工具名计数的对象 |
 
-`response` 字段：`{type: "response", requestSeq, ts, stopReason, error, usage: {inputTokens, outputTokens}, durationMs}`。`error` 为 `null` 或 `{kind, message, status?}`。
-
-报告示例（节选）：
-
-```json
-{
-  "schema": "mini-harness.context-report.v1",
-  "generatedAt": "2026-12-24T19:17:30Z",
-  "session": {
-    "id": "6b2d727b-448c9427",
-    "provider": "openai",
-    "model": "mock",
-    "contextWindow": 128000,
-    "createdAt": 1798140539,
-    "updatedAt": 1798140540
-  },
-  "stats": { "inputTokens": 5, "outputTokens": 2, "requests": 2, "toolCalls": {} },
-  "requests": [
-    {
-      "seq": 1,
-      "ts": "2026-12-24T19:28:59Z",
-      "purpose": "agent",
-      "provider": "openai",
-      "model": "mock",
-      "endpoint": "http://127.0.0.1:18093/v1/chat/completions",
-      "params": { "maxTokens": null, "stream": false },
-      "tools": [],
-      "messages": [{ "role": "user", "content": "hi" }],
-      "messageSeqs": [1],
-      "response": {
-        "type": "response",
-        "requestSeq": 1,
-        "ts": "2026-12-24T19:28:59Z",
-        "stopReason": "error",
-        "error": { "kind": "http", "message": "API returned HTTP 429: {\"error\":{\"message\":\"rate limited\"}}", "status": 429 },
-        "usage": null,
-        "durationMs": 1
-      }
-    }
-  ],
-  "entries": [
-    { "type": "message", "seq": 1, "message": { "role": "user", "content": "hi" } },
-    { "type": "message", "seq": 2, "message": { "role": "assistant", "content": "retried ok" } }
-  ],
-  "events": [
-    { "detail": { "attempt": 1, "delayMs": 1000, "kind": "http", "status": 429 }, "kind": "retry", "ts": "2026-12-24T19:28:59Z", "type": "event" }
-  ]
-}
-```
-
-为便于阅读，示例省略了第二个请求（重试成功，`response.usage` 为 `{"inputTokens":5,"outputTokens":2}`）以及 `tools` 中的完整工具定义（实际为 `bash`、`edit`、`read`、`write` 等完整 OpenAI 风格 function 定义）。`/export` 会覆盖目标路径；报告包含完整对话与工具输出，注意存放位置权限。
+`response` 字段：`{type: "response", requestSeq, ts, stopReason, error, usage: {inputTokens, outputTokens}, durationMs}`。`error` 为 `null` 或 `{kind, message, status?}`。`/export` 会覆盖目标路径；报告包含完整对话与工具输出，注意存放位置权限。
 
 ## 会话 v2 与 v1 迁移
 
@@ -630,9 +465,7 @@ v2 格式（`schema: 2`）：
   "entries": [
     { "type": "message", "seq": 1, "message": { "role": "user", "content": "m1" } },
     { "type": "message", "seq": 2, "message": { "role": "assistant", "content": "retried ok" } },
-    { "type": "message", "seq": 3, "message": { "role": "user", "content": "m2" } },
-    { "type": "message", "seq": 4, "message": { "role": "assistant", "content": "retried ok" } },
-    { "type": "compaction", "seq": 5, "summary": "...", "keptFromSeq": 4 }
+    { "type": "compaction", "seq": 3, "summary": "...", "keptFromSeq": 2 }
   ]
 }
 ```
@@ -647,16 +480,11 @@ v1 → v2 迁移：
 - v1 会话可直接 `--resume <id>` 或 `/resume <id>` 继续；首次恢复时会完成迁移并写回。
 - `schema` 大于 2 的会话会报错 `session <id> uses schema <n> but this build understands up to 2`，不会静默丢数据。
 
-`--list-sessions` 示例（按更新时间倒序）：
-
-```text
-6b2d6fed-eb562ef4  openai  mock  0 messages
-6b2d6fed-e89eaec8  openai  mock  0 messages
-```
+`--list-sessions` 按更新时间倒序列出会话，格式与 `/sessions` 相同。
 
 ## 数据目录布局
 
-默认数据目录是**可执行文件所在目录**下的 `data/`（便于整包拷贝）；`--data-dir <DIR>` 可指定任意目录。首次写入时自动创建目录与 `config.json`。
+默认数据目录是**可执行文件所在目录**下的 `data/`；`--data-dir <DIR>` 可指定任意目录。首次写入时自动创建目录与 `config.json`。
 
 ```text
 <data-dir>/
@@ -671,51 +499,36 @@ v1 → v2 迁移：
     └── ctx-compress/<sessionId>.json  # ctx-compress 压缩状态（启用 ctx-compress 时）
 ```
 
-- 目录不存在时自动创建；`--version` 不创建任何文件。
-- 把整个 `<data-dir>` 拷到另一台机器即可带走会话、审计与插件状态。
+- 目录不存在时自动创建；`--version` 不创建任何文件。会话、审计与插件状态都在 `<data-dir>` 内；迁移时复制整个目录即可。
 - 不建议把数据目录放在多用户可写的位置：审计与报告包含完整对话，会话文件虽为 `0600`，`config.json` 与审计文件沿用系统 umask（通常 `0644`）。
 
 ## 安全说明
 
-- **API key 不落盘**：key 只保存在进程内存中，不写入会话、审计、配置或导出报告，也不作为命令行参数传给插件。key 由 `--key-file`、`MINI_API_KEY`、`--api-key-env` 或 provider 默认环境变量提供。
+- **API key 仅在进程内存中**：key 不写入会话、审计、配置或导出报告，也不作为命令行参数传给插件。key 由 `--key-file`、`MINI_API_KEY`、`--api-key-env` 或 provider 默认环境变量提供。
 - **插件环境白名单**：内核启动插件时清空环境变量，只传入白名单：`PATH`、`HOME`、`TMPDIR`、`TMP`、`TEMP`、`LANG`、`LC_ALL`、`LC_CTYPE`、`LC_MESSAGES`、`USER`、`LOGNAME`、`SHELL`（Windows 额外有 `SYSTEMROOT`、`WINDIR`、`COMSPEC`、`PATHEXT`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`、`PROGRAMDATA`、`NUMBER_OF_PROCESSORS`），加上 manifest 的 `env` 字段显式列出的变量名。因此默认情况下插件拿不到 `*_API_KEY`；只有你在 manifest 的 `env` 中显式声明某个变量名，它才会继承该变量。
 - **插件是受信任代码**：插件以当前用户权限运行，可读写文件、访问网络、启动子进程；官方插件只做其声明的事（如 `bash` 执行命令、`read` 读文件），第三方插件请只加载你信任的来源。插件的 stdout 仅用于协议，日志请写 stderr（内核会加 `[<id>]` 前缀转发）。
-- **无沙箱**：`bash`、`write`、`edit` 以当前用户权限执行；权限插件只是确认层，不提供隔离。不要把 mini-harness 当作不可信代码的隔离环境。
+- **权限边界**：`bash`、`write`、`edit` 以当前用户权限执行；权限插件只是确认层，不提供隔离。不要把 mini-harness 当作不可信代码的隔离环境。
 - **本地免 key 判定**：只有当 base URL 的 host 是 `localhost`、`127.0.0.1`、`0.0.0.0` 或 `[::1]` 时才允许空 key；其他地址仍必须有 key。
 - **磁盘隐私**：会话、审计、报告、插件状态包含完整对话与工具输出；共享机器上请注意数据目录权限与备份策略。`/export` 后报告默认落在 `audit/` 下，不会自动清理。
 
 ## 库模式
 
-`mini-harness` crate 同时是库（`mini_harness`），CLI 只是其薄封装。最小用法无需插件与数据目录：
-
-```toml
-# Cargo.toml
-[dependencies]
-mini-harness = { path = "crates/mini-harness" }
-mini-harness-provider = { path = "crates/mini-harness-provider" }
-```
+`mini-harness` crate 同时是库（`mini_harness`），CLI 只是其薄封装。最小用法无需插件与数据目录。在 `Cargo.toml` 中依赖 `mini-harness` 与 `mini-harness-provider`（本地路径为 `crates/mini-harness` 与 `crates/mini-harness-provider`）：
 
 ```rust
 use mini_harness::{Agent, Event};
 use mini_harness_provider::OpenAiProvider;
 
 fn main() -> Result<(), String> {
-    let provider = OpenAiProvider::new(
-        "https://api.openai.com/v1",
-        std::env::var("OPENAI_API_KEY").ok(),
-    );
+    let provider = OpenAiProvider::new("https://api.openai.com/v1", std::env::var("OPENAI_API_KEY").ok());
     // Agent::new(provider, provider_name, model)：无插件、无 data dir、单轮/REPL 的最小运行时
     let mut agent = Agent::new(Box::new(provider), "openai", "gpt-4o-mini");
-
     agent.run("只回答 ok", &mut |event| match event {
         Event::Text(text) => print!("{text}"),
         Event::ToolCall { name, arguments } => eprintln!("[tool] {name} {arguments}"),
-        Event::ToolResult { name, content, ok } => {
-            eprintln!("[{}] {name}: {content}", if ok { "ok" } else { "error" });
-        }
+        Event::ToolResult { name, content, ok } => eprintln!("[{}] {name}: {content}", if ok { "ok" } else { "error" }),
         Event::Done { message, steps } => eprintln!("\ndone: {message} ({steps} steps)"),
     })?;
-
     agent.shutdown();
     Ok(())
 }
@@ -728,25 +541,11 @@ fn main() -> Result<(), String> {
 
 ## 开发与测试
 
-仓库是 Cargo workspace（`resolver = "2"`）：
-
-```text
-crates/
-├── mini-harness/              # 内核、CLI、REPL、插件宿主、会话、审计（bin + lib）
-├── mini-harness-ext/          # 官方插件统一入口（按 id 分发到各插件 crate）
-├── plugin-sdk/                # 第三方/官方插件 SDK（Rust）
-├── mini-harness-provider/     # OpenAI / Anthropic / DeepSeek provider
-├── mini-harness-report/       # /export 报告生成
-└── plugins/plugin-*/          # 13 个官方插件
-plugins/<id>/plugin.json       # 官方插件 manifest（运行时发现用）
-scripts/package.sh             # 发行包脚本
-```
+仓库是 Cargo workspace（`resolver = "2"`）：`crates/mini-harness`（内核、CLI、REPL、插件宿主、会话、审计，bin + lib）、`crates/mini-harness-ext`（官方插件统一入口）、`crates/plugin-sdk`（插件 SDK）、`crates/mini-harness-provider`（OpenAI / Anthropic / DeepSeek provider）、`crates/mini-harness-report`（`/export` 报告生成）、`crates/plugins/plugin-*`（13 个官方插件）；运行时发现使用 `plugins/<id>/plugin.json`，发行包脚本为 `scripts/package.sh`。
 
 常用命令：
 
 ```bash
-export PATH="$HOME/.cargo/bin:$PATH"
-
 cargo build --release --workspace     # 构建全部二进制
 cargo test --workspace                # 运行单元/集成测试（含 mock HTTP 与插件宿主测试）
 cargo run --release -- --plugin-dir plugins --command plugins
@@ -755,7 +554,7 @@ cargo run --release -- --plugin-dir plugins --command plugins
 
 - 新增官方插件：在 `crates/plugins/` 新建 crate，在 `crates/mini-harness-ext/src/main.rs` 注册分发分支，并在 `plugins/<id>/plugin.json` 提供 manifest。
 - 新增第三方插件：不需要改内核；按 [PLUGINS.md](PLUGINS.md) 写 manifest 与可执行文件，用 `--plugin` / `--plugin-dir` 加载即可。
-- 测试覆盖：provider 解析与流式/非流式、工具参数、会话 v1/v2 读写与迁移、审计与报告、插件发现/初始化/钩子/超时/错误处理、重试、截断、摘要、权限、用量、ctx-compress 压缩往返等。`cargo test --workspace` 当前全部通过。
+- 测试覆盖：provider 解析与流式/非流式、工具参数、会话 v1/v2 读写与迁移、审计与报告、插件发现/初始化/钩子/超时/错误处理、重试、截断、摘要、权限、用量、ctx-compress 压缩往返等。
 
 ## 从旧版升级
 
@@ -763,15 +562,8 @@ cargo run --release -- --plugin-dir plugins --command plugins
 
 1. **会话**：旧版会话文件（schema 1）可直接 `--resume <id>` 或 `/resume <id>`；首次恢复时自动迁移为 v2 并写回。旧的压缩块不迁移，只保留原始消息；无需手动转换。
 2. **数据目录**：继续使用原来的 `data/`（或 `--data-dir`）；首次运行会生成 `config.json`。`sessions/` 与 `audit/` 自动创建。
-3. **工具默认集变化**：
-   - `read` / `write` / `edit` / `bash` 仍默认提供；
-   - `ls` / `grep` / `find` 改为默认关闭，需要时加 `--enable tool-ls`、`--enable tool-grep`、`--enable tool-find`；
-   - 旧版的上下文压缩工具改为可选插件 `ctx-compress`（默认关闭），`/compress` 需要先 `--enable ctx-compress`；默认由 `ctx-summary` 在接近窗口上限时自动摘要，也可手动 `/compact`。
-4. **命令行为**：
-   - `/compress` 改为“让模型调用 `ctx-compress` 工具压缩指定/最早区间”，不再是内核直接压缩；
-   - 新增 `/plugins`、`/context`、`/export`、`/compact`、`/usage`（需启用 `usage`）；`/quit` / `/exit` 保留；
-   - 新增 `--command`（会话无关地执行命令后退出）与 `-p/--print`（单轮；无提示词时读 stdin；旧版直接传位置参数的单轮行为保留）；
-   - `--resume <id>` 保留，新增同义 `--session <id>`；`--list-sessions` 保留。
+3. **工具默认集变化**：`read` / `write` / `edit` / `bash` 仍默认提供；`ls` / `grep` / `find` 改为默认关闭，需要时加 `--enable tool-ls`、`--enable tool-grep`、`--enable tool-find`；旧版的上下文压缩工具改为可选插件 `ctx-compress`（默认关闭），`/compress` 需要先 `--enable ctx-compress`；默认由 `ctx-summary` 在接近窗口上限时自动摘要，也可手动 `/compact`。
+4. **命令行为**：`/compress` 改为“让模型调用 `ctx-compress` 工具压缩指定/最早区间”，不再是内核直接压缩；新增 `/plugins`、`/context`、`/export`、`/compact`、`/usage`（需启用 `usage`），`/quit` / `/exit` 保留；新增 `--command`（会话无关地执行命令后退出）与 `-p/--print`（单轮；无提示词时读 stdin；旧版直接传位置参数的单轮行为保留）；`--resume <id>` 保留，新增同义 `--session <id>`，`--list-sessions` 保留。
 5. **新增内容**：插件体系（`--plugin`、`--plugin-dir`、`--no-plugins`、`--enable`、`--disable`）、`config.json`、审计日志 `data/audit/<id>.jsonl`、`/export` 上下文报告、会话 v2、`--max-steps`（默认 50）、`--timeout`（默认 180）。
 6. **权限与重试**：默认不弹确认（`permission` 默认关闭）；重试默认开启（`retry`），429/5xx/网络/流错误会退避重试，可用 `--disable retry` 关闭。
 7. **构建布局**：源码从仓库根迁入 `crates/*`（workspace）；产物路径仍为 `target/release/mini-harness`。从源码目录运行时插件需要 `--plugin-dir plugins`，发行包中二进制与 `plugins/` 同级，默认即可发现。
@@ -779,23 +571,20 @@ cargo run --release -- --plugin-dir plugins --command plugins
 
 ## 已知限制
 
-- **没有 system prompt、skills、MCP、内置搜索**：这是设计取舍；行为与安全性完全取决于你启用的插件与模型。
-- **无 TUI、无多会话并行、无会话锁**：同一会话同时在两个进程中恢复并写入可能互相覆盖；并发使用请用不同会话。
-- **上下文窗口不是硬限制**：没有自动截断到窗口内的兜底；未启用压缩且超出窗口时由 provider 报错。`ctx-summary` 在达到 `thresholdPercent`（默认 80%）时自动摘要；`/compact` 手动触发。
+- **插件模型**：内核只保留对话循环与插件宿主能力；system prompt、skills、MCP 与内置搜索不在内核范围内，需由外部工具或自定义实现承担。模型可见内容由会话消息、启用的插件及工具 schema 决定，行为与安全性取决于所启用的插件与模型。
+- **单进程单会话**：无 TUI、无后台任务、无多会话并行、无会话锁；`/new`、`/resume` 切换当前会话，同一会话同时在两个进程中恢复并写入可能互相覆盖，并发使用请用不同会话。
+- **上下文窗口不是硬限制**：内核不自动截断到窗口内；未启用压缩且超出窗口时由 provider 报错。`ctx-summary` 在达到 `thresholdPercent`（默认 80%）时自动摘要；`/compact` 手动触发。
 - **自动摘要/压缩会额外调用模型**：摘要请求也走同一个 provider，并计入用量与审计（`purpose: "compact"`）；摘要质量取决于模型。消息数不超过 `keepRecentMessages + 1` 时不会切分；切点不会拆散 `tool_calls` 与工具结果。
 - **`ctx-compress` 默认关闭且状态按数据目录保存**：`/compress` 需要启用它；压缩块状态文件在 `plugins/ctx-compress/<sessionId>.json`，删除数据目录会丢失可恢复的原文。
 - **权限插件只覆盖 `tool_call`**：不拦截插件自己的后台行为；print/命令模式默认拒绝询问类操作。它是确认层而非沙箱。
 - **`bash` 工具依赖 `bash` 与 `timeout`**：缺少 GNU `timeout` 的系统（如默认 macOS）上执行会失败；Windows 未验证（`bash -lc` 不可用）。
 - **`grep` 不支持 `include` 过滤**：只接受 `pattern` 与 `path`（按实现）；需要过滤时请用 `find` 或 `bash`。
-- **审计与报告只增不减**：不自动轮转/清理；`/export` 会覆盖目标文件；报告含完整对话与工具输出。
-- **导出仅 JSON**：不支持 Markdown/HTML 等格式。
+- **审计与报告只增不减**：不自动轮转/清理；`/export` 会覆盖目标文件，报告含完整对话与工具输出，且仅支持 JSON。
 - **v1 迁移不保留旧压缩块**：只保留 `context.originals` 的消息；迁移在首次恢复时写回，之后不可逆。
 - **插件不自动重启**：插件崩溃后其工具调用失败并作为工具错误返回，其他功能继续；需要重启进程恢复。
 - **`--plugin` 路径不存在时仅告警跳过**：不会中止启动（显式 `--enable` 未知 id 才会报错退出）。
-- **会话 id 校验**：`--resume`/`/resume` 接受合法 id；非法或不存在会报错。
 - **流式默认开启**：`--no-stream` 用于调试/兼容；流式下错误可能发生在已输出部分文本之后。
 - **工具结果截断是文本级**：`ctx-truncate` 按字符截断（默认 30000），不做结构化裁剪；`bash` 另有 30000 字符的自身上限。
-- **单进程单会话 REPL**：`/new`、`/resume` 切换当前会话；没有后台任务或并行回合。
 - **`--command` 不隐式建会话**：`/context`、`/export`、`/compact`、`/compress` 在命令模式下必须带 `--resume`（或先用 `new` 再继续则需另行恢复）。
 
 ## 许可
