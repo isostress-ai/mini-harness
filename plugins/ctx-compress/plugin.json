@@ -1,0 +1,14 @@
+{
+  "id": "ctx-compress",
+  "name": "context compression",
+  "version": "0.2.0-alpha.1",
+  "description": "Context compression tools",
+  "command": "mini-harness-ext",
+  "args": [
+    "ctx-compress"
+  ],
+  "defaultEnabled": false,
+  "order": 10,
+  "env": [],
+  "settings": {}
+}
