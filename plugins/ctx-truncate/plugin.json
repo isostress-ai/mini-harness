@@ -1,0 +1,15 @@
+{
+  "id": "ctx-truncate",
+  "name": "context truncation",
+  "version": "0.2.0-alpha.1",
+  "description": "Truncate oversized tool results",
+  "command": "mini-harness-ext",
+  "args": [
+    "ctx-truncate"
+  ],
+  "defaultEnabled": true,
+  "env": [],
+  "settings": {
+    "maxChars": 30000
+  }
+}
