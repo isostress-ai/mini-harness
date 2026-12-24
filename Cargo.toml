@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "crates/mini-harness-ext",
   "crates/mini-harness-provider",
   "crates/mini-harness-report",
   "crates/plugin-sdk",

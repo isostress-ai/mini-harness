@@ -1,0 +1,25 @@
+[package]
+name = "mini-harness-ext"
+version = "0.2.0-alpha.1"
+edition = "2021"
+description = "Official plugin runner for mini-harness."
+license = "MIT"
+
+[[bin]]
+name = "mini-harness-ext"
+path = "src/main.rs"
+
+[dependencies]
+plugin-tool-read = { path = "../plugins/plugin-tool-read" }
+plugin-tool-write = { path = "../plugins/plugin-tool-write" }
+plugin-tool-edit = { path = "../plugins/plugin-tool-edit" }
+plugin-tool-bash = { path = "../plugins/plugin-tool-bash" }
+plugin-tool-ls = { path = "../plugins/plugin-tool-ls" }
+plugin-tool-grep = { path = "../plugins/plugin-tool-grep" }
+plugin-tool-find = { path = "../plugins/plugin-tool-find" }
+plugin-ctx-truncate = { path = "../plugins/plugin-ctx-truncate" }
+plugin-ctx-summary = { path = "../plugins/plugin-ctx-summary" }
+plugin-ctx-compress = { path = "../plugins/plugin-ctx-compress" }
+plugin-retry = { path = "../plugins/plugin-retry" }
+plugin-usage = { path = "../plugins/plugin-usage" }
+plugin-permission = { path = "../plugins/plugin-permission" }
