@@ -1,0 +1,17 @@
+{
+  "id": "retry",
+  "name": "retry",
+  "version": "0.2.0-alpha.1",
+  "description": "Back off and retry retryable provider errors",
+  "command": "mini-harness-ext",
+  "args": [
+    "retry"
+  ],
+  "defaultEnabled": true,
+  "env": [],
+  "settings": {
+    "maxAttempts": 5,
+    "baseDelayMs": 1000,
+    "maxDelayMs": 30000
+  }
+}
