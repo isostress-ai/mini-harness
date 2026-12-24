@@ -1,0 +1,18 @@
+[package]
+name = "mini-harness"
+version = "0.2.0-alpha.1"
+edition = "2021"
+description = "Portable plugin-based minimal agent: no built-in system prompt, no skills."
+license = "MIT"
+
+[[bin]]
+name = "mini-harness"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ctrlc = "3"
+mini-harness-provider = { path = "../mini-harness-provider" }
+mini-harness-report = { path = "../mini-harness-report" }
