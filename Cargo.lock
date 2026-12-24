@@ -375,13 +375,57 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "mini-harness"
-version = "0.1.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "clap",
  "ctrlc",
+ "mini-harness-provider",
+ "mini-harness-report",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mini-harness-ext"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "plugin-ctx-compress",
+ "plugin-ctx-summary",
+ "plugin-ctx-truncate",
+ "plugin-permission",
+ "plugin-retry",
+ "plugin-tool-bash",
+ "plugin-tool-edit",
+ "plugin-tool-find",
+ "plugin-tool-grep",
+ "plugin-tool-ls",
+ "plugin-tool-read",
+ "plugin-tool-write",
+ "plugin-usage",
+]
+
+[[package]]
+name = "mini-harness-plugin-sdk"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mini-harness-provider"
+version = "0.2.0-alpha.1"
+dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "mini-harness-report"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -438,6 +482,110 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "plugin-ctx-compress"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-ctx-summary"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-ctx-truncate"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-permission"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-retry"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-bash"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-edit"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-find"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-grep"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-ls"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-read"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-tool-write"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "plugin-usage"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "mini-harness-plugin-sdk",
+ "serde_json",
+]
 
 [[package]]
 name = "potential_utf"
