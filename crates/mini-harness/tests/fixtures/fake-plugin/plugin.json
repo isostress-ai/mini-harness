@@ -1,0 +1,12 @@
+{
+  "id": "fake-plugin",
+  "name": "Fake Third Party",
+  "version": "9.9.9",
+  "description": "test-only third-party plugin",
+  "command": "./fake_plugin.py",
+  "args": ["serve"],
+  "defaultEnabled": true,
+  "order": 50,
+  "env": ["FAKE_ECHO", "FAKE_MODE"],
+  "settings": { "greeting": "hi", "count": 2 }
+}
