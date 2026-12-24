@@ -1,0 +1,13 @@
+[package]
+name = "plugin-tool-read"
+version = "0.2.0-alpha.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "plugin_tool_read"
+path = "src/lib.rs"
+
+[dependencies]
+mini-harness-plugin-sdk = { path = "../../plugin-sdk" }
+serde_json = "1"

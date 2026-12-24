@@ -1,0 +1,13 @@
+{
+  "id": "tool-read",
+  "name": "read",
+  "version": "0.2.0-alpha.1",
+  "description": "Read a file with line numbers",
+  "command": "mini-harness-ext",
+  "args": [
+    "tool-read"
+  ],
+  "defaultEnabled": true,
+  "env": [],
+  "settings": {}
+}
