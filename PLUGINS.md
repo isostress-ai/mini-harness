@@ -599,6 +599,6 @@ pub trait Plugin: Default + 'static {
 | `permission` | 否 | `{"ask": ["bash", "write", "edit"], "allow": []}` | `tool_call` 阻止、`ui.confirm` fail closed、`ask`/`allow` 配置 |
 | `usage` | 否 | `{}` | `turn_end` 统计、原子写按会话文件、`/usage` 命令 |
 
-官方插件的行为细节见 [README.md](README.md) 的“插件体系”与各功能章节；插件作者可以直接运行 `mini-harness --enable usage --enable permission --command plugins` 观察启用后的 `/plugins` 输出，或阅读上述源码。
+官方插件的行为细节见 [README.md](README.md) 的“插件体系”与 [docs/](docs/) 下的配置、上下文、审计与会话等文档；插件作者可以直接运行 `mini-harness --enable usage --enable permission --command plugins` 观察启用后的 `/plugins` 输出，或阅读上述源码。
 
-相关文档：[README.md](README.md)（安装、CLI、工具、审计、开发与测试）、[`crates/plugin-sdk/src/lib.rs`](crates/plugin-sdk/src/lib.rs)（SDK 源码与文档注释）。
+相关文档：[README.md](README.md)（安装、CLI、工具、开发与测试）、[docs/](docs/)（配置与环境、上下文与重试、审计与会话、库模式、构建与发布、从旧版升级、已知限制）、[`crates/plugin-sdk/src/lib.rs`](crates/plugin-sdk/src/lib.rs)（SDK 源码与文档注释）。
