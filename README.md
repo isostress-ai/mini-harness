@@ -569,7 +569,7 @@ cargo run --release -- --plugin-dir plugins --command plugins
 - 新增第三方插件：不需要改内核；按 [PLUGINS.md](PLUGINS.md) 写 manifest 与可执行文件，用 `--plugin` / `--plugin-dir` 加载即可。
 - 测试覆盖：provider 解析与流式/非流式、工具参数、会话 v1/v2 读写与迁移、审计与报告、插件发现/初始化/钩子/超时/错误处理、重试、截断、摘要、权限、用量、ctx-compress 压缩往返等。
 - CI 在 push 到 `main` 与 PR 时运行 `cargo build --workspace --locked` 与 `cargo test --workspace --locked`（`.github/workflows/ci.yml`）；依赖更新由 Dependabot 每周检查（`.github/dependabot.yml`）。
-- `main` 分支启用了保护规则：禁止删除分支与强推覆盖历史；日常改动可直接推送或开 PR（CI 在 push 与 PR 时运行 `build-and-test`）；管理员保留紧急绕过权限。
+- `main` 分支启用了保护规则：改动需通过 PR 合入、`build-and-test` 检查通过并保持线性历史，禁止强推与删除；管理员无绕过权限。
 
 ## 从旧版升级
 
