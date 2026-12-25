@@ -9,6 +9,7 @@ use mini_harness_plugin_sdk::{
 };
 use serde_json::{json, Value};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Cumulative token usage for one session.
@@ -88,16 +89,46 @@ pub fn read_totals(path: &Path) -> Option<UsageTotals> {
         .and_then(|text| parse_totals(&text))
 }
 
-/// Create parent directories and write the totals as pretty JSON.
-pub fn write_totals(path: &Path, totals: &UsageTotals) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+/// Write `bytes` to a temporary file next to `path`, sync it to disk, then
+/// atomically rename it over `path` so a crash cannot leave a half-written
+/// usage file behind.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("invalid usage path: {}", path.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| format!("invalid usage path: {}", path.display()))?;
+    let mut temp_name = std::ffi::OsString::from(".");
+    temp_name.push(file_name);
+    temp_name.push(format!(".{}.tmp", std::process::id()));
+    let temp_path = parent.join(temp_name);
+    let result = (|| -> std::io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        {
+            let mut file = options.open(&temp_path)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        fs::rename(&temp_path, path)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("cannot write {}: {error}", path.display()));
     }
+    Ok(())
+}
+
+/// Create parent directories and write the totals atomically as pretty JSON.
+pub fn write_totals(path: &Path, totals: &UsageTotals) -> Result<(), String> {
     let mut text = serde_json::to_string_pretty(&totals_to_json(totals))
         .map_err(|error| format!("cannot encode usage: {error}"))?;
     text.push('\n');
-    fs::write(path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    write_atomic(path, text.as_bytes())
 }
 
 /// The user-facing `usage` line.
@@ -202,6 +233,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn temp_files(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.to_string_lossy().ends_with(".tmp"))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn init_for(data_dir: &Path, session_id: &str) -> Init {
@@ -505,6 +548,35 @@ mod tests {
                 turns: 1,
             })
         );
+    }
+
+    #[test]
+    fn write_totals_is_atomic_and_leaves_no_temporary_file() {
+        let dir = temp_dir("atomic");
+        let path = usage_path(&dir.to_string_lossy(), "s1").unwrap();
+        let totals = UsageTotals {
+            input_tokens: 7,
+            output_tokens: 8,
+            turns: 1,
+        };
+        write_totals(&path, &totals).unwrap();
+        let entries: Vec<PathBuf> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect();
+        assert_eq!(entries, vec![path.clone()]);
+        assert_eq!(read_totals(&path), Some(totals));
+
+        // Replacing the file keeps the directory free of temporary files.
+        let totals = UsageTotals {
+            input_tokens: 9,
+            output_tokens: 10,
+            turns: 2,
+        };
+        write_totals(&path, &totals).unwrap();
+        assert!(temp_files(path.parent().unwrap()).is_empty());
+        assert_eq!(read_totals(&path), Some(totals));
     }
 
     #[test]

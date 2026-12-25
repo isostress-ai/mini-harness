@@ -10,9 +10,10 @@
 //!
 //! The plugin subscribes to the `context` event, refreshes `raw` from the
 //! non-null `messageSeqs`, projects the visible entries (blocks/absorbed) and
-//! returns the rewritten message list. State is persisted to
+//! returns the rewritten message list. State is persisted atomically to
 //! `<data_dir>/plugins/ctx-compress/<sessionId>.json` after every mutation and
-//! raw refresh (skipped when `sessionId` is empty).
+//! raw refresh (skipped when `sessionId` is empty); an unreadable or corrupt
+//! state file is moved aside to `<path>.corrupt` and a fresh state is started.
 
 use mini_harness_plugin_sdk::{
     run as sdk_run, Ctx, EventOutcome, Host, Init, InitReply, Plugin, ToolCall, ToolDef, ToolOutcome,
@@ -20,7 +21,8 @@ use mini_harness_plugin_sdk::{
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // ---------------------------------------------------------------------------
@@ -72,7 +74,7 @@ struct ContextState {
     /// Folding or absorbing that message would orphan its still-pending tool
     /// results, so it is refused. Not persisted; the plugin cannot see
     /// the in-flight assistant message from `context` events, so this stays
-    /// `None` at runtime and exists for parity/tests.
+    /// `None` at runtime and exists for tests.
     protected_seq: Option<u64>,
 }
 
@@ -857,17 +859,76 @@ fn state_path(data_dir: &str, session_id: &str) -> Option<PathBuf> {
     )
 }
 
+/// Write `bytes` to a temporary file next to `path`, sync it to disk, then
+/// atomically rename it over `path`. On unix the temporary file is created
+/// with mode `0600` so persisted conversation data is not world-readable.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("invalid state path: {}", path.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| format!("invalid state path: {}", path.display()))?;
+    let mut temp_name = std::ffi::OsString::from(".");
+    temp_name.push(file_name);
+    temp_name.push(format!(".{}.tmp", std::process::id()));
+    let temp_path = parent.join(temp_name);
+    let result = (|| -> std::io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        {
+            let mut file = options.open(&temp_path)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        fs::rename(&temp_path, path)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("cannot write {}: {error}", path.display()));
+    }
+    Ok(())
+}
+
 fn save_state(data_dir: &str, session_id: &str, state: &ContextState) -> Result<(), String> {
     let Some(path) = state_path(data_dir, session_id) else {
         return Ok(());
     };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-    }
     let text = serde_json::to_string(&state.to_value())
         .map_err(|error| format!("cannot serialize compression state: {error}"))?;
-    fs::write(&path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    write_atomic(&path, text.as_bytes())
+}
+
+fn corrupt_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".corrupt");
+    PathBuf::from(name)
+}
+
+/// Best-effort quarantine of an unreadable or corrupt state file: the original
+/// bytes are moved to `<path>.corrupt` instead of being silently overwritten.
+fn quarantine_corrupt(path: &Path) {
+    let target = corrupt_path(path);
+    match fs::rename(path, &target) {
+        Ok(()) => eprintln!(
+            "ctx-compress: moved unreadable state file {} to {}",
+            path.display(),
+            target.display()
+        ),
+        Err(error) => eprintln!(
+            "ctx-compress: could not move unreadable state file {} to {}: {error}",
+            path.display(),
+            target.display()
+        ),
+    }
 }
 
 fn load_state(data_dir: &str, session_id: &str) -> Option<ContextState> {
@@ -877,13 +938,23 @@ fn load_state(data_dir: &str, session_id: &str) -> Option<ContextState> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => {
             eprintln!("ctx-compress: cannot read {}: {error}", path.display());
+            quarantine_corrupt(&path);
             return None;
         }
     };
     match serde_json::from_str::<Value>(&text) {
-        Ok(value) => Some(ContextState::from_value(&value)),
+        Ok(value) if value.is_object() => Some(ContextState::from_value(&value)),
+        Ok(_) => {
+            eprintln!(
+                "ctx-compress: state file {} does not contain a JSON object",
+                path.display()
+            );
+            quarantine_corrupt(&path);
+            None
+        }
         Err(error) => {
             eprintln!("ctx-compress: cannot parse {}: {error}", path.display());
+            quarantine_corrupt(&path);
             None
         }
     }
@@ -1363,6 +1434,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn temp_files(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.to_string_lossy().ends_with(".tmp"))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn init_for(data_dir: &Path, session_id: &str) -> Init {
@@ -1917,6 +2000,74 @@ mod tests {
         assert_eq!(loaded.status(), state.status());
         assert_eq!(loaded.search("second", 5), state.search("second", 5));
         assert_eq!(loaded.next_block, 3);
+    }
+
+    #[test]
+    fn corrupt_state_is_quarantined_and_fresh_state_used() {
+        let dir = temp_dir("corrupt");
+        let data_dir = dir.display().to_string();
+        let state_dir = dir.join("plugins").join("ctx-compress");
+        fs::create_dir_all(&state_dir).unwrap();
+        let path = state_dir.join("sess-1.json");
+        fs::write(&path, "garbage").unwrap();
+
+        assert!(load_state(&data_dir, "sess-1").is_none());
+        assert!(!path.exists(), "corrupt state file must be moved aside");
+        let corrupt = corrupt_path(&path);
+        assert!(corrupt.exists(), "expected {}", corrupt.display());
+        assert_eq!(fs::read_to_string(&corrupt).unwrap(), "garbage");
+
+        // A fresh plugin starts from an empty state and can persist again.
+        let mut plugin = CtxCompressPlugin::default();
+        plugin.initialize(&init_for(&dir, "sess-1"));
+        assert_eq!(plugin.state, ContextState::new());
+        let event = json!({
+            "type": "context",
+            "messages": [user("a")],
+            "messageSeqs": [1]
+        });
+        plugin.event("context", &event, &test_ctx(&dir, "sess-1"), &Host::dummy());
+        assert!(path.exists(), "fresh state must be written again");
+        assert!(temp_files(&state_dir).is_empty());
+        assert!(corrupt.exists());
+
+        // Valid JSON that is not an object is also treated as corrupt.
+        let array_path = state_dir.join("sess-2.json");
+        fs::write(&array_path, "[1, 2, 3]").unwrap();
+        assert!(load_state(&data_dir, "sess-2").is_none());
+        assert!(corrupt_path(&array_path).exists());
+    }
+
+    #[test]
+    fn save_state_is_atomic_and_leaves_no_temporary_file() {
+        let dir = temp_dir("atomic");
+        let data_dir = dir.display().to_string();
+        let state_dir = dir.join("plugins").join("ctx-compress");
+        let path = state_dir.join("sess-1.json");
+        let mut state = ContextState::new();
+        state.push(user("one"));
+        save_state(&data_dir, "sess-1", &state).unwrap();
+        assert!(path.exists());
+        assert!(
+            temp_files(&state_dir).is_empty(),
+            "temporary file left behind"
+        );
+
+        // Overwriting an existing state file is atomic and leaves no residue.
+        state.push(user("two"));
+        save_state(&data_dir, "sess-1", &state).unwrap();
+        assert!(
+            temp_files(&state_dir).is_empty(),
+            "temporary file left behind"
+        );
+        assert_eq!(load_state(&data_dir, "sess-1").unwrap(), state);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
     }
 
     #[test]
