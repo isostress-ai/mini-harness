@@ -24,7 +24,7 @@ impl Plugin for ReadPlugin {
     fn initialize(&mut self, _init: &Init) -> InitReply {
         InitReply::new().tool(ToolDef::new(
             "read",
-            "Read a file and return its lines with line numbers.",
+            "Read a file and return its lines with line numbers. An offset past the last line returns a notice with the file's line count.",
             json!({
                 "type": "object",
                 "properties": {
@@ -90,7 +90,14 @@ fn read_file(args: &Value) -> Result<String, String> {
         out.push_str(&format!("... ({} more lines)\n", lines.len() - end));
     }
     if out.is_empty() {
-        out.push_str("(empty file)\n");
+        if lines.is_empty() {
+            out.push_str("(empty file)\n");
+        } else {
+            out.push_str(&format!(
+                "(offset {offset} is past the last line; file has {} lines)\n",
+                lines.len()
+            ));
+        }
     }
     Ok(out)
 }
@@ -137,6 +144,24 @@ mod tests {
         let path = temp_path("empty");
         fs::write(&path, "").unwrap();
         let out = read_file(&json!({"path": path})).unwrap();
+        assert_eq!(out, "(empty file)\n");
+    }
+
+    #[test]
+    fn offset_past_the_last_line_reports_line_count() {
+        let path = temp_path("past-eof");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        let out = read_file(&json!({"path": path, "offset": 3})).unwrap();
+        assert_eq!(out, "(offset 3 is past the last line; file has 2 lines)\n");
+        let out = read_file(&json!({"path": path, "offset": 9})).unwrap();
+        assert_eq!(out, "(offset 9 is past the last line; file has 2 lines)\n");
+        // The last line itself is still returned normally.
+        let out = read_file(&json!({"path": path, "offset": 2})).unwrap();
+        assert_eq!(out, "     2\ttwo\n");
+        // A multi-line offset past the end of an empty file still says "(empty file)".
+        let empty = temp_path("past-eof-empty");
+        fs::write(&empty, "").unwrap();
+        let out = read_file(&json!({"path": empty, "offset": 5})).unwrap();
         assert_eq!(out, "(empty file)\n");
     }
 

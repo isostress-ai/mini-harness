@@ -24,7 +24,7 @@ impl Plugin for FindPlugin {
     fn initialize(&mut self, _init: &Init) -> InitReply {
         InitReply::new().tool(ToolDef::new(
             "find",
-            "Find files under a path matching a glob (`*` and `?`, * may cross `/`).",
+            "Find files and directories under a path matching a glob (`*` and `?`, * may cross `/`).",
             json!({
                 "type": "object",
                 "properties": {
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(tool.name, "find");
         assert_eq!(
             tool.description,
-            "Find files under a path matching a glob (`*` and `?`, * may cross `/`)."
+            "Find files and directories under a path matching a glob (`*` and `?`, * may cross `/`)."
         );
         assert_eq!(
             tool.parameters,
