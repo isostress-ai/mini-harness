@@ -455,7 +455,7 @@ mod tests {
     fn init_json(settings: Value) -> Init {
         serde_json::from_value(json!({
             "protocolVersion": 1,
-            "coreVersion": "0.2.0-alpha.1",
+            "coreVersion": "0.1.0-alpha.1",
             "cwd": "work",
             "dataDir": "work/data",
             "sessionId": "sess-1",
