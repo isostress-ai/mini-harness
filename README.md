@@ -521,6 +521,7 @@ v1 → v2 迁移：
 - **权限边界**：`bash`、`write`、`edit` 以当前用户权限执行；权限插件只是确认层，不提供隔离。不要把 mini-harness 当作不可信代码的隔离环境。
 - **本地免 key 判定**：只有当 base URL 的 host 精确为 `localhost`、`127.0.0.1`、`0.0.0.0` 或 `[::1]`（忽略大小写与端口）时才允许空 key；路径、查询串或 host 前缀里出现 localhost 不算，其他地址仍必须有 key。
 - **磁盘隐私**：会话、审计、报告、插件状态包含完整对话与工具输出；共享机器上请注意数据目录权限与备份策略。`/export` 后报告默认落在 `audit/` 下，不会自动清理。
+- **漏洞报告**：请勿在公开 issue 中披露安全问题；请使用 GitHub 私密漏洞报告（仓库 **Security** → **Report a vulnerability**），详见 [SECURITY.md](SECURITY.md)。
 
 ## 库模式
 
@@ -567,6 +568,7 @@ cargo run --release -- --plugin-dir plugins --command plugins
 - 新增官方插件：在 `crates/plugins/` 新建 crate，在 `crates/mini-harness-ext/src/main.rs` 注册分发分支，并在 `plugins/<id>/plugin.json` 提供 manifest。
 - 新增第三方插件：不需要改内核；按 [PLUGINS.md](PLUGINS.md) 写 manifest 与可执行文件，用 `--plugin` / `--plugin-dir` 加载即可。
 - 测试覆盖：provider 解析与流式/非流式、工具参数、会话 v1/v2 读写与迁移、审计与报告、插件发现/初始化/钩子/超时/错误处理、重试、截断、摘要、权限、用量、ctx-compress 压缩往返等。
+- CI 在 push 到 `main` 与 PR 时运行 `cargo build --workspace --locked` 与 `cargo test --workspace --locked`（`.github/workflows/ci.yml`）；依赖更新由 Dependabot 每周检查（`.github/dependabot.yml`）。
 
 ## 从旧版升级
 
