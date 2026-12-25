@@ -1,4 +1,4 @@
-//! Mini Harness v0.2 kernel — plugin-based minimal agent runtime.
+//! Mini Harness kernel — plugin-based minimal agent runtime.
 //!
 //! The crate is BOTH the `mini-harness` binary and a library: the CLI in
 //! `main.rs` is a thin shell over [`Agent`] and the public modules below.
