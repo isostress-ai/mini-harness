@@ -350,6 +350,15 @@ impl App {
         } else {
             SessionFile::new("", kind.as_str(), &model)
         };
+        let mut secret_env = vec![kind.default_key_env().to_string()];
+        if let Some(name) = &self.cli.api_key_env {
+            if !name.is_empty() && !secret_env.iter().any(|existing| existing == name) {
+                secret_env.push(name.clone());
+            }
+        }
+        if !secret_env.iter().any(|existing| existing == "MINI_API_KEY") {
+            secret_env.push("MINI_API_KEY".to_string());
+        }
         let options = RuntimeOptions {
             data_dir: Some(self.data_dir.clone()),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
@@ -364,6 +373,7 @@ impl App {
             plugins_config: self.config.plugins.clone(),
             enable: self.cli.enable.clone(),
             disable: self.cli.disable.clone(),
+            secret_env,
         };
         Agent::with_options(
             provider,
@@ -392,7 +402,7 @@ impl App {
         // unknown commands therefore leave no session or audit files behind.
         let resume = self.resume_id();
         let mut agent = self.open_agent("command", false, false, resume.as_deref())?;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = agent.cancel_flag();
         let in_turn = Arc::new(AtomicBool::new(false));
         install_cancel_handler(&cancel, &in_turn);
         let result = handle_command(self, &mut agent, name, args, &cancel, &in_turn, true);
@@ -403,6 +413,10 @@ impl App {
                 eprintln!("error: {error}");
                 std::process::exit(2);
             }
+            Err(error) if error == "cancelled" => {
+                eprintln!("(turn cancelled)");
+                std::process::exit(130);
+            }
             Err(error) => Err(error),
         }
     }
@@ -410,7 +424,7 @@ impl App {
     fn run_print(&self, prompt: &str) -> Result<(), String> {
         let resume = self.resume_id();
         let mut agent = self.open_agent("print", false, true, resume.as_deref())?;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = agent.cancel_flag();
         let in_turn = Arc::new(AtomicBool::new(false));
         install_cancel_handler(&cancel, &in_turn);
         let result = run_turn(&mut agent, prompt, &cancel, &in_turn);
@@ -429,7 +443,7 @@ impl App {
     fn run_repl(&self) -> Result<(), String> {
         let resume = self.resume_id();
         let mut agent = self.open_agent("repl", true, true, resume.as_deref())?;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = agent.cancel_flag();
         let in_turn = Arc::new(AtomicBool::new(false));
         install_cancel_handler(&cancel, &in_turn);
         let plugins = agent.plugins_info();

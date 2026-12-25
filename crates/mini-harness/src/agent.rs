@@ -17,7 +17,7 @@ use crate::protocol::{
     ERR_METHOD_NOT_FOUND, PluginManifest,
 };
 use crate::session::{save_session, SessionFile};
-use crate::util::print_line;
+use crate::util::{print_line, sanitize_endpoint};
 use mini_harness_provider::{
     ChatRequest, ChatResponse, ErrorKind, Message, Provider, StreamEvent, ToolCall,
     ToolSpec, Usage,
@@ -70,6 +70,8 @@ pub struct RuntimeOptions {
     pub plugins_config: PluginsConfig,
     pub enable: Vec<String>,
     pub disable: Vec<String>,
+    /// Environment variable names that must never be passed to a plugin.
+    pub secret_env: Vec<String>,
 }
 
 impl Default for RuntimeOptions {
@@ -88,6 +90,7 @@ impl Default for RuntimeOptions {
             plugins_config: PluginsConfig::default(),
             enable: Vec::new(),
             disable: Vec::new(),
+            secret_env: Vec::new(),
         }
     }
 }
@@ -559,9 +562,12 @@ impl Agent {
         session: SessionFile,
         options: RuntimeOptions,
     ) -> Result<Self, String> {
+        if !session.id.is_empty() {
+            crate::session::validate_id(&session.id)?;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         let data_dir = options.data_dir.clone();
-        let audit = if options.audit_enabled {
+        let audit = if options.audit_enabled && !session.id.is_empty() {
             match &data_dir {
                 Some(dir) => Some(AuditLog::create(dir, &session.id)?),
                 None => None,
@@ -576,7 +582,7 @@ impl Agent {
             provider: Arc::from(provider),
             provider_name: provider_name.to_string(),
             model: model.to_string(),
-            endpoint: endpoint.to_string(),
+            endpoint: sanitize_endpoint(endpoint),
             context_window: options.context_window,
             stream: options.stream,
             max_tokens: options.max_tokens,
@@ -598,6 +604,7 @@ impl Agent {
             &options.plugins_config,
             &options.enable,
             &options.disable,
+            options.secret_env,
         )?;
         let mut agent = Self {
             shared,
@@ -721,7 +728,7 @@ impl Agent {
                 st.provider = Arc::from(provider);
                 st.provider_name = provider_name;
                 st.model = model;
-                st.endpoint = endpoint;
+                st.endpoint = sanitize_endpoint(&endpoint);
             }
             st.session = session;
             st.compacted = false;
@@ -734,7 +741,7 @@ impl Agent {
             if let Some(dir) = &data_dir {
                 save_session(dir, &st.session)?;
             }
-            st.audit = if audit_enabled {
+            st.audit = if audit_enabled && !session_id.is_empty() {
                 match &data_dir {
                     Some(dir) => Some(AuditLog::create(dir, &session_id)?),
                     None => None,
@@ -831,14 +838,6 @@ impl Agent {
             Err(error) if error.code == ERR_CANCELLED => Err("cancelled".to_string()),
             Err(error) => Err(format!("command failed: {}", error.message)),
         }
-    }
-
-    /// Run the built-in `/compact` behaviour through the ctx-summary plugin.
-    pub fn compact(&mut self, instructions: &str) -> Result<(), String> {
-        if !self.has_plugin_command("compact") {
-            return Err("compact 命令不可用：ctx-summary 插件未启用".to_string());
-        }
-        self.run_plugin_command("compact", instructions)
     }
 
     /// Current context summary text (for `/context`).
@@ -1666,5 +1665,104 @@ mod tests {
             event_payload(&json!({"patch": {"content": "x"}})),
             Some(json!({"content": "x"}))
         );
+    }
+
+    struct NoopProvider;
+
+    impl Provider for NoopProvider {
+        fn chat(
+            &self,
+            _request: ChatRequest<'_>,
+            _on_event: &mut dyn FnMut(StreamEvent),
+        ) -> Result<ChatResponse, mini_harness_provider::ProviderError> {
+            Err(mini_harness_provider::ProviderError::invalid("not used"))
+        }
+    }
+
+    fn agent_options() -> RuntimeOptions {
+        RuntimeOptions::default()
+    }
+
+    #[test]
+    fn with_options_rejects_invalid_non_empty_session_id() {
+        let result = Agent::with_options(
+            Box::new(NoopProvider),
+            "mock",
+            "mock",
+            "http://localhost/v1",
+            SessionFile::new("../escape", "mock", "mock"),
+            agent_options(),
+        );
+        assert!(result.is_err(), "path-like session id must be rejected");
+    }
+
+    #[test]
+    fn with_options_keeps_empty_session_id_usable_without_audit() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "mini-harness-agent-empty-id-{}-{unique}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let options = RuntimeOptions {
+            data_dir: Some(dir.clone()),
+            audit_enabled: true,
+            ..RuntimeOptions::default()
+        };
+        let agent = Agent::with_options(
+            Box::new(NoopProvider),
+            "mock",
+            "mock",
+            "http://localhost/v1",
+            SessionFile::new("", "mock", "mock"),
+            options,
+        )
+        .expect("empty session id must remain usable");
+        assert!(agent.state().audit.is_none());
+        assert!(!dir.join("audit").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_options_sanitizes_endpoint_before_storing() {
+        let agent = Agent::with_options(
+            Box::new(NoopProvider),
+            "mock",
+            "mock",
+            "https://user:secret@api.example.com:8443/v1/chat?key=abc#frag",
+            SessionFile::new("", "mock", "mock"),
+            agent_options(),
+        )
+        .expect("empty session id must remain usable");
+        assert_eq!(
+            agent.state().endpoint,
+            "https://api.example.com:8443/v1/chat"
+        );
+    }
+
+    #[test]
+    fn resume_session_sanitizes_endpoint() {
+        let mut agent = Agent::with_options(
+            Box::new(NoopProvider),
+            "mock",
+            "mock",
+            "http://localhost/v1",
+            SessionFile::new("", "mock", "mock"),
+            agent_options(),
+        )
+        .expect("empty session id must remain usable");
+        agent
+            .resume_session(
+                SessionFile::new("sess-1", "mock", "mock"),
+                Box::new(NoopProvider),
+                "mock",
+                "mock",
+                "https://user:secret@api.example.com/v1?token=x",
+            )
+            .expect("valid session id must resume");
+        assert_eq!(agent.state().endpoint, "https://api.example.com/v1");
     }
 }

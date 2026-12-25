@@ -34,7 +34,10 @@ pub const SESSION_SHUTDOWN_TIMEOUT_MS: u64 = 5_000;
 pub const COMMAND_TIMEOUT_MS: u64 = 60_000;
 pub const SHUTDOWN_TIMEOUT_MS: u64 = 2_000;
 
-/// Environment variables inherited by each plugin process (never API keys).
+/// Baseline environment variables inherited by each plugin process.
+///
+/// `allowed_env_keys` merges this list with manifest `env` names and then
+/// filters out API-key, secret and token names.
 const ENV_WHITELIST: &[&str] = &[
     "PATH",
     "HOME",
@@ -487,6 +490,8 @@ pub struct Manager {
     command_index: HashMap<String, usize>,
     session_id: String,
     ctx: Value,
+    /// Environment variable names that must never be passed to a plugin.
+    secret_env: Vec<String>,
 }
 
 impl Manager {
@@ -496,6 +501,7 @@ impl Manager {
         config: &PluginsConfig,
         cli_enable: &[String],
         cli_disable: &[String],
+        secret_env: Vec<String>,
     ) -> Result<Self, String> {
         let known: HashSet<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
         for id in cli_enable.iter().chain(cli_disable.iter()) {
@@ -546,6 +552,7 @@ impl Manager {
             command_index: HashMap::new(),
             session_id: String::new(),
             ctx: Value::Null,
+            secret_env,
         };
         manager.reindex();
         Ok(manager)
@@ -652,7 +659,7 @@ impl Manager {
         command.args(&manifest.args);
         command.current_dir(&init.cwd);
         command.env_clear();
-        for key in allowed_env_keys(&manifest) {
+        for key in allowed_env_keys(&manifest, &self.secret_env) {
             if let Ok(value) = std::env::var(&key) {
                 command.env(key, value);
             }
@@ -1109,8 +1116,9 @@ pub fn resolve_command(command: &str, base_dir: &Path) -> PathBuf {
     PathBuf::from(command)
 }
 
-/// Environment variable names passed to a plugin (whitelist + manifest `env`).
-fn allowed_env_keys(manifest: &PluginManifest) -> Vec<String> {
+/// Environment variable names passed to a plugin (whitelist + manifest `env`),
+/// with API keys, secrets and tokens excluded.
+fn allowed_env_keys(manifest: &PluginManifest, secret_env: &[String]) -> Vec<String> {
     let mut keys: Vec<String> = ENV_WHITELIST.iter().map(|key| key.to_string()).collect();
     #[cfg(windows)]
     keys.extend(ENV_WHITELIST_WINDOWS.iter().map(|key| key.to_string()));
@@ -1119,7 +1127,24 @@ fn allowed_env_keys(manifest: &PluginManifest) -> Vec<String> {
             keys.push(key.clone());
         }
     }
+    keys.retain(|key| !is_secret_env_name(key, secret_env));
     keys
+}
+
+/// Whether an environment variable name must never be forwarded to a plugin.
+fn is_secret_env_name(name: &str, secret_env: &[String]) -> bool {
+    const ALWAYS_SECRET: &[&str] = &[
+        "MINI_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY",
+    ];
+    let upper = name.to_ascii_uppercase();
+    ALWAYS_SECRET.iter().any(|secret| upper == *secret)
+        || secret_env.iter().any(|secret| secret.eq_ignore_ascii_case(name))
+        || upper.ends_with("_API_KEY")
+        || upper.ends_with("_SECRET")
+        || upper.ends_with("_TOKEN")
 }
 
 #[cfg(test)]
@@ -1219,6 +1244,7 @@ mod tests {
             &config,
             &["c".to_string()],
             &["b".to_string()],
+            Vec::new(),
         )
         .unwrap();
         let info = manager.info();
@@ -1234,13 +1260,25 @@ mod tests {
     fn unknown_cli_ids_are_errors() {
         let manifests = vec![manifest("a", 0, "plugins/a")];
         let config = PluginsConfig::default();
-        let err = Manager::new(manifests.clone(), &config, &["missing".to_string()], &[])
-            .err()
-            .unwrap();
+        let err = Manager::new(
+            manifests.clone(),
+            &config,
+            &["missing".to_string()],
+            &[],
+            Vec::new(),
+        )
+        .err()
+        .unwrap();
         assert!(err.contains("missing"), "unexpected error: {err}");
-        let err = Manager::new(manifests, &config, &[], &["missing".to_string()])
-            .err()
-            .unwrap();
+        let err = Manager::new(
+            manifests,
+            &config,
+            &[],
+            &["missing".to_string()],
+            Vec::new(),
+        )
+        .err()
+        .unwrap();
         assert!(err.contains("missing"), "unexpected error: {err}");
     }
 
@@ -1264,15 +1302,57 @@ mod tests {
     #[test]
     fn env_whitelist_excludes_api_keys_and_adds_manifest_env() {
         let mut m = manifest("a", 0, "plugins/a");
-        m.env = vec!["CUSTOM_VAR".to_string(), "PATH".to_string()];
-        let keys = allowed_env_keys(&m);
-        assert!(keys.contains(&"PATH".to_string()));
-        assert!(keys.contains(&"HOME".to_string()));
-        assert!(keys.contains(&"CUSTOM_VAR".to_string()));
-        assert!(!keys.contains(&"DEEPSEEK_API_KEY".to_string()));
-        assert!(!keys.contains(&"MINI_API_KEY".to_string()));
+        m.env = vec![
+            "CUSTOM_VAR".to_string(),
+            "PATH".to_string(),
+            "SAFE_PLUGIN_VAR".to_string(),
+            "DEEPSEEK_API_KEY".to_string(),
+            "MINI_API_KEY".to_string(),
+            "OPENAI_API_KEY".to_string(),
+            "ANTHROPIC_API_KEY".to_string(),
+            "CUSTOM_API_KEY".to_string(),
+            "MY_SECRET".to_string(),
+            "SESSION_TOKEN".to_string(),
+            "lowercase_token".to_string(),
+            "MY_PLUGIN_VALUE".to_string(),
+        ];
+        let keys = allowed_env_keys(
+            &m,
+            &["my_plugin_value".to_string(), "OTHER_SECRET_NAME".to_string()],
+        );
+        let has = |name: &str| keys.iter().any(|key| key.eq_ignore_ascii_case(name));
+        assert!(has("PATH"));
+        assert!(has("HOME"));
+        assert!(has("CUSTOM_VAR"));
+        assert!(has("SAFE_PLUGIN_VAR"));
+        for secret in [
+            "DEEPSEEK_API_KEY",
+            "MINI_API_KEY",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "CUSTOM_API_KEY",
+            "MY_SECRET",
+            "SESSION_TOKEN",
+            "lowercase_token",
+            "MY_PLUGIN_VALUE",
+        ] {
+            assert!(!has(secret), "secret env name leaked: {secret}");
+        }
         let path_count = keys.iter().filter(|key| *key == "PATH").count();
         assert_eq!(path_count, 1);
+    }
+
+    #[test]
+    fn is_secret_env_name_is_case_insensitive() {
+        let extra = vec!["My_Custom_Key".to_string()];
+        assert!(is_secret_env_name("mini_api_key", &extra));
+        assert!(is_secret_env_name("deepseek_api_key", &extra));
+        assert!(is_secret_env_name("some_api_key", &extra));
+        assert!(is_secret_env_name("my_custom_key", &extra));
+        assert!(is_secret_env_name("SOME_SECRET", &extra));
+        assert!(is_secret_env_name("some_token", &extra));
+        assert!(!is_secret_env_name("PATH", &extra));
+        assert!(!is_secret_env_name("SAFE_PLUGIN_VAR", &extra));
     }
 
     #[test]
@@ -1353,7 +1433,8 @@ mod tests {
             json!({"defaultEnabled": true, "command": "definitely-not-a-real-binary-xyz"}),
         );
         let manifests = discover_plugins(&[], &[dir.clone()], false).unwrap();
-        let mut manager = Manager::new(manifests, &PluginsConfig::default(), &[], &[]).unwrap();
+        let mut manager =
+            Manager::new(manifests, &PluginsConfig::default(), &[], &[], Vec::new()).unwrap();
         let init = StartOptions {
             cwd: dir.clone(),
             data_dir: dir.clone(),
