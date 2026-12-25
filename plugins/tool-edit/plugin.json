@@ -1,7 +1,7 @@
 {
   "id": "tool-edit",
   "name": "edit",
-  "version": "0.2.0-alpha.1",
+  "version": "0.1.0-alpha.1",
   "description": "Replace an exact string in a file",
   "command": "mini-harness-ext",
   "args": [
