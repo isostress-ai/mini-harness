@@ -78,10 +78,18 @@ def call_host(method, params):
 
 def env_report():
     parts = []
-    for key in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "MINI_API_KEY", "FAKE_SECRET", "PATH"):
+    for key in (
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "MINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "FAKE_SECRET",
+        "PATH",
+    ):
         value = os.environ.get(key)
         parts.append("%s=%s" % (key, "present" if value else "absent"))
     parts.append("FAKE_ECHO=%s" % os.environ.get("FAKE_ECHO", "absent"))
+    parts.append("CUSTOM_VAR=%s" % os.environ.get("CUSTOM_VAR", "absent"))
     return "; ".join(parts)
 
 

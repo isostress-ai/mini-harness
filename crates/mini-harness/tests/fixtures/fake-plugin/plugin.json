@@ -7,6 +7,15 @@
   "args": ["serve"],
   "defaultEnabled": true,
   "order": 50,
-  "env": ["FAKE_ECHO", "FAKE_MODE"],
+  "env": [
+    "FAKE_ECHO",
+    "FAKE_MODE",
+    "DEEPSEEK_API_KEY",
+    "OPENAI_API_KEY",
+    "MINI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "FAKE_SECRET",
+    "CUSTOM_VAR"
+  ],
   "settings": { "greeting": "hi", "count": 2 }
 }

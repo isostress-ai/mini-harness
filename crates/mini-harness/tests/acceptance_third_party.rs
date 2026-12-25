@@ -239,15 +239,22 @@ fn fake_plugin_environment_is_whitelisted() {
         tool_calls_sse(&[("call_env", "fake_env", "{}")]),
         final_sse("env checked"),
     ]);
+    // Every provider key and secret-like name is declared in the fixture
+    // manifest's `env` list, yet none of them may reach the plugin process.
+    let envs = [
+        ("FAKE_ECHO", "visible-value"),
+        ("DEEPSEEK_API_KEY", "secret-deepseek"),
+        ("OPENAI_API_KEY", "secret-openai"),
+        ("MINI_API_KEY", "secret-mini"),
+        ("ANTHROPIC_API_KEY", "secret-anthropic"),
+        ("FAKE_SECRET", "leak-secret"),
+        ("CUSTOM_VAR", "custom-value"),
+    ];
     let output = run_harness_env(
         &mock,
         &data,
         &["--plugin-dir", plugins_dir.to_str().unwrap(), "-p", "check env"],
-        &[
-            ("FAKE_ECHO", "visible-value"),
-            ("DEEPSEEK_API_KEY", "secret-xxx"),
-            ("FAKE_SECRET", "leak-secret"),
-        ],
+        &envs,
     );
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert_eq!(stdout(&output).trim(), "env checked");
@@ -259,25 +266,25 @@ fn fake_plugin_environment_is_whitelisted() {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    assert!(
-        content.contains("DEEPSEEK_API_KEY=absent"),
-        "whitelisted env leaked DEEPSEEK_API_KEY: {content}"
-    );
-    assert!(
-        content.contains("OPENAI_API_KEY=absent"),
-        "whitelisted env leaked OPENAI_API_KEY: {content}"
-    );
-    assert!(
-        content.contains("MINI_API_KEY=absent"),
-        "whitelisted env leaked MINI_API_KEY: {content}"
-    );
-    assert!(
-        content.contains("FAKE_SECRET=absent"),
-        "non-whitelisted env leaked FAKE_SECRET: {content}"
-    );
+    for key in [
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "MINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "FAKE_SECRET",
+    ] {
+        assert!(
+            content.contains(&format!("{key}=absent")),
+            "env leaked {key}: {content}"
+        );
+    }
     assert!(
         content.contains("FAKE_ECHO=visible-value"),
         "manifest-whitelisted env missing FAKE_ECHO: {content}"
+    );
+    assert!(
+        content.contains("CUSTOM_VAR=custom-value"),
+        "manifest-whitelisted env missing CUSTOM_VAR: {content}"
     );
     assert!(
         content.contains("PATH=present"),
@@ -290,17 +297,24 @@ fn fake_plugin_environment_is_whitelisted() {
         &dead,
         &data,
         &["--plugin-dir", plugins_dir.to_str().unwrap(), "--command", "fakecmd env"],
-        &[
-            ("FAKE_ECHO", "visible-value"),
-            ("DEEPSEEK_API_KEY", "secret-xxx"),
-            ("FAKE_SECRET", "leak-secret"),
-        ],
+        &envs,
     );
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr(&out));
     let text = stdout(&out);
-    assert!(text.contains("DEEPSEEK_API_KEY=absent"), "stdout: {text}");
-    assert!(text.contains("FAKE_SECRET=absent"), "stdout: {text}");
+    for key in [
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "MINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "FAKE_SECRET",
+    ] {
+        assert!(
+            text.contains(&format!("{key}=absent")),
+            "command env leaked {key}: {text}"
+        );
+    }
     assert!(text.contains("FAKE_ECHO=visible-value"), "stdout: {text}");
+    assert!(text.contains("CUSTOM_VAR=custom-value"), "stdout: {text}");
 }
 
 #[test]
