@@ -138,6 +138,30 @@ impl AuditError {
     }
 }
 
+/// Validate a session id before it is used in an audit-log path.
+///
+/// The rules match the kernel's `session::validate_id`: non-empty, at most 128
+/// chars, and only `[A-Za-z0-9_-]`. This rejects path separators, `..` and
+/// whitespace, so the audit log can only ever be created inside
+/// `<data-dir>/audit/`.
+pub fn validate_session_id(session_id: &str) -> Result<(), String> {
+    if session_id.is_empty() {
+        return Err("invalid session id: must not be empty".to_string());
+    }
+    if session_id.len() > 128 {
+        return Err("invalid session id: too long (max 128 characters)".to_string());
+    }
+    if !session_id
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!(
+            "invalid session id {session_id:?}: may only contain letters, digits, '-' and '_'"
+        ));
+    }
+    Ok(())
+}
+
 struct AuditInner {
     file: File,
     next_seq: u64,
@@ -160,6 +184,7 @@ impl AuditLog {
     /// When the file already exists, the request sequence continues after the
     /// largest `seq` found on an existing `request` line.
     pub fn create(data_dir: &Path, session_id: &str) -> Result<Self, String> {
+        validate_session_id(session_id)?;
         let audit_dir = data_dir.join("audit");
         fs::create_dir_all(&audit_dir).map_err(|e| {
             format!(
@@ -295,6 +320,7 @@ impl AuditLog {
 /// Standalone reader used by the kernel for `/context` and `/export` when it
 /// does not hold an `AuditLog` (or wants a fresh view of the file).
 pub fn read_audit_lines(data_dir: &Path, session_id: &str) -> Result<Vec<Value>, String> {
+    validate_session_id(session_id)?;
     let path = data_dir.join("audit").join(format!("{session_id}.jsonl"));
     read_jsonl(&path)
 }
@@ -1043,6 +1069,69 @@ mod tests {
         assert!(tmp.path().join("audit").is_dir());
         assert!(tmp.path().join("audit").join("s-empty.jsonl").is_file());
         assert!(log.read_lines().expect("read").is_empty());
+    }
+
+    #[test]
+    fn validate_session_id_rules() {
+        for id in ["s-1", "abc_1", "A-B_9", &"a".repeat(128)] {
+            assert!(
+                validate_session_id(id).is_ok(),
+                "expected valid session id {id:?}"
+            );
+        }
+        for id in [
+            "",
+            "../evil",
+            "a/b",
+            "x y",
+            "..",
+            "a.b",
+            "a\\b",
+            "s/../t",
+            &"a".repeat(129),
+        ] {
+            let err = validate_session_id(id).expect_err("must reject invalid session id");
+            assert!(
+                err.contains("invalid session id"),
+                "error for {id:?} must mention invalid session id: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn audit_create_rejects_invalid_session_ids_without_creating_paths() {
+        let tmp = TempDir::new("bad-id");
+        for id in ["../evil", "a/b", "", "x y", "..", "s/../t"] {
+            let err = match AuditLog::create(tmp.path(), id) {
+                Ok(_) => panic!("AuditLog::create must reject {id:?}"),
+                Err(err) => err,
+            };
+            assert!(
+                err.contains("invalid session id"),
+                "unexpected error for {id:?}: {err}"
+            );
+            assert!(
+                !tmp.path().join("audit").exists(),
+                "rejected id {id:?} must not create the audit directory"
+            );
+            assert!(
+                !tmp.path().join("evil.jsonl").exists(),
+                "rejected id {id:?} must not create any audit file"
+            );
+        }
+    }
+
+    #[test]
+    fn read_audit_lines_rejects_invalid_session_ids() {
+        let tmp = TempDir::new("bad-read");
+        for id in ["../evil", "a/b", "", "x y"] {
+            let err = read_audit_lines(tmp.path(), id)
+                .expect_err("read_audit_lines must reject invalid session id");
+            assert!(
+                err.contains("invalid session id"),
+                "unexpected error for {id:?}: {err}"
+            );
+        }
     }
 
     #[test]
