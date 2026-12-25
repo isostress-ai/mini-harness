@@ -1,4 +1,4 @@
-//! `plugin-tool-write` — the `write` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-write` — the `write` tool, exposed as a mini-harness plugin.
 //!
 //! Moved from the built-in `WriteTool`:
 //! same parameter schema, output text and error messages.
