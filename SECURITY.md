@@ -7,8 +7,8 @@ Only the latest release on `main` receives security fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.2.x   | Yes       |
-| < 0.2   | No        |
+| 0.1.x   | Yes       |
+| < 0.1   | No        |
 
 ## Reporting a vulnerability / 报告漏洞
 

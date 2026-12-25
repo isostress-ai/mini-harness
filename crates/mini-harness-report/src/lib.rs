@@ -1,5 +1,5 @@
 //! `mini-harness-report`: audit-log I/O, context report JSON, `/context` terminal
-//! summary and UTC ISO-8601 time helpers for mini-harness v0.2.
+//! summary and UTC ISO-8601 time helpers for mini-harness.
 //!
 //! This crate intentionally depends on nothing but `serde_json` and the Rust
 //! standard library: all payloads cross the boundary as `serde_json::Value` so
