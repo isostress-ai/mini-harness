@@ -1,6 +1,6 @@
 # mini-harness 插件协议与开发指南
 
-本文说明 mini-harness 的插件协议（协议版本 **1**，对应 **0.2.0-alpha.1**）与开发方式：manifest 字段、内核与插件之间的方法与事件、错误与超时语义，以及两个可运行的第三方插件示例（Python 与 Rust SDK）。只使用 mini-harness 的用户可先读 [README.md](README.md)；本文假定你了解 JSON-RPC 2.0 与进程间 stdin/stdout 通信。
+本文说明 mini-harness 的插件协议（协议版本 **1**，对应 **0.1.0-alpha.1**）与开发方式：manifest 字段、内核与插件之间的方法与事件、错误与超时语义，以及两个可运行的第三方插件示例（Python 与 Rust SDK）。只使用 mini-harness 的用户可先读 [README.md](README.md)；本文假定你了解 JSON-RPC 2.0 与进程间 stdin/stdout 通信。
 
 目录：
 
@@ -274,7 +274,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 ### 6.1 `initialize`（请求）
 内核在 spawn 后立即发送：
 ```json
-{ "protocolVersion": 1, "coreVersion": "0.2.0-alpha.1", "cwd": "/path/to/repo",
+{ "protocolVersion": 1, "coreVersion": "0.1.0-alpha.1", "cwd": "/path/to/repo",
   "dataDir": "/path/to/data", "sessionId": "6b2d6f5d-27b62517", "mode": "repl",
   "hasUI": true, "settings": { "prefix": "echo" } }
 ```
@@ -448,7 +448,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 - 插件进程的 stderr 会被内核转发到终端（带 `[id]` 前缀），不要把敏感信息打到 stderr。
 
 ## 11. 用 Rust SDK 写插件
-`crates/plugin-sdk`（crate 名 `mini-harness-plugin-sdk`，lib 名 `mini_harness_plugin_sdk`，版本 0.2.0-alpha.1）封装协议循环、JSON-RPC 编解码、超时与取消，插件只需实现 `Plugin` trait。
+`crates/plugin-sdk`（crate 名 `mini-harness-plugin-sdk`，lib 名 `mini_harness_plugin_sdk`，版本 0.1.0-alpha.1）封装协议循环、JSON-RPC 编解码、超时与取消，插件只需实现 `Plugin` trait。
 
 ### 11.1 最小示例
 在 `plugins/rust-demo/` 下创建 `src/main.rs` 与 `plugin.json`；`Cargo.toml` 中声明 `mini-harness-plugin-sdk = { path = "../../crates/plugin-sdk" }`（或 git/本地依赖）与 `serde_json = "1"`。
@@ -565,7 +565,7 @@ pub trait Plugin: Default + 'static {
 5. **审计日志**：`<dataDir>/audit/<sessionId>.jsonl`。`event` 行可看到 `plugin_error`、`hook_error`、`retry`、`compaction` 以及插件 `audit.logEvent` 写入的事件；`request`/`response` 行可核对模型请求与工具调用内容。`--command` 模式下只有 `--resume`/`--session` 或 `/new` 创建会话后才会有审计文件。
 6. **手动验证协议**：不启动内核，直接用一行 JSON 喂给插件，看它是否按协议回复：
    ```bash
-   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"coreVersion":"0.2.0-alpha.1","cwd":".","dataDir":"./data","sessionId":"s1","mode":"repl","hasUI":true,"settings":null}}' | ./my-plugin/plugin.py
+   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"coreVersion":"0.1.0-alpha.1","cwd":".","dataDir":"./data","sessionId":"s1","mode":"repl","hasUI":true,"settings":null}}' | ./my-plugin/plugin.py
    ```
    应看到一行 `initialize` 响应；同样可手测 `tool.execute`、`shutdown`。
 7. **常见坑**：
@@ -582,7 +582,7 @@ pub trait Plugin: Default + 'static {
 - **权限插件是确认层，不是安全边界**：`permission` 默认关闭；启用后对 `ask` 列表中的工具（默认 `bash`/`write`/`edit`，可配置）逐一 `ui.confirm`，非 REPL 模式自动拒绝。第三方插件若提供危险工具，建议同时提供/建议用户启用权限插件，或在自己的 `tool_call` 钩子里做限制。
 - **持久化**：写到 `<dataDir>/plugins/<你的 id>/`（必要时 `create_dir_all`）；文件名按 `sessionId` 区分；写临时文件再 rename，避免半写。官方 `ctx-compress` 与 `usage` 已采用临时文件 + rename 的原子写；`ctx-compress` 读取失败的状态文件会改名为 `.corrupt` 后重新开始。不要依赖进程退出时保存（崩溃会丢）。
 - **不要在插件里缓存配置/密钥**：`settings` 在启动时下发；密钥通过 `llm.complete` 间接使用，插件不应尝试读取环境变量中的密钥（内核也不会传）。
-- **协议版本与兼容**：`initialize` 必须回 `protocolVersion: 1`；内核 `coreVersion` 当前为 `0.2.0-alpha.1`，未来协议升级会提高版本号，届时内核会拒绝不匹配的插件（`unsupported protocol version`）。插件应检查 `coreVersion` 以兼容未来变化，但不要因小版本差异拒绝初始化。不要在 `initialize` 回复中注册成百上千个工具/命令（会进入模型请求与 `/help` 输出）；工具 schema 保持精简。
+- **协议版本与兼容**：`initialize` 必须回 `protocolVersion: 1`；内核 `coreVersion` 当前为 `0.1.0-alpha.1`，未来协议升级会提高版本号，届时内核会拒绝不匹配的插件（`unsupported protocol version`）。插件应检查 `coreVersion` 以兼容未来变化，但不要因小版本差异拒绝初始化。不要在 `initialize` 回复中注册成百上千个工具/命令（会进入模型请求与 `/help` 输出）；工具 schema 保持精简。
 - **协议限制**：不支持插件间直接通信；不支持插件向内核注册新的 host 方法；不支持热重载（改插件需重启内核）；内核不向插件推送模型流式增量（`message_end` 在整条助手消息完成后触发）；`context` 里不能出现 `system` 消息；同一插件的内核请求串行处理。
 
 ## 14. 官方插件与参考实现

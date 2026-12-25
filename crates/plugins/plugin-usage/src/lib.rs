@@ -250,7 +250,7 @@ mod tests {
     fn init_for(data_dir: &Path, session_id: &str) -> Init {
         Init {
             protocol_version: 1,
-            core_version: "0.2.0-alpha.1".into(),
+            core_version: "0.1.0-alpha.1".into(),
             cwd: "work".into(),
             data_dir: data_dir.to_string_lossy().into_owned(),
             session_id: session_id.into(),

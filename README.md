@@ -1,6 +1,6 @@
 # mini-harness
 
-**mini-harness** 是一个命令行 AI 编程 agent：内核负责对话循环与插件宿主，工具、上下文管理、重试、权限与用量等能力由插件提供；模型服务通过兼容协议接入。当前版本：**0.2.0-alpha.1**（插件体系、会话 v2、审计与导出）。
+**mini-harness** 是一个命令行 AI 编程 agent：内核负责对话循环与插件宿主，工具、上下文管理、重试、权限与用量等能力由插件提供；模型服务通过兼容协议接入。当前版本：**0.1.0-alpha.1**（插件体系、会话 v2、审计与导出）。
 
 - 仓库：<https://github.com/isostress/mini-harness>
 - 插件协议与开发：[PLUGINS.md](PLUGINS.md)
@@ -132,7 +132,7 @@ echo "只回答 ok" | ./mini-harness --print --model <model>
 | `--enable <ID>` | 按 id 启用插件（可重复） |
 | `--disable <ID>` | 按 id 禁用插件（可重复） |
 | `-h`, `--help` | 打印帮助 |
-| `-V`, `--version` | 打印版本（`mini-harness 0.2.0-alpha.1`） |
+| `-V`, `--version` | 打印版本（`mini-harness 0.1.0-alpha.1`） |
 
 ## 运行模式与输出
 
@@ -203,11 +203,11 @@ mini-harness --resume <session-id> --command compact
 
 ```text
 plugins: 7/13 enabled, 7 running
-  ctx-summary  running  context summary  0.2.0-alpha.1  commands=compact events=context
-  ctx-truncate  running  context truncation  0.2.0-alpha.1  events=tool_result
-  permission  disabled  permission  0.2.0-alpha.1
-  tool-find  disabled  find  0.2.0-alpha.1
-  ctx-compress  disabled  context compression  0.2.0-alpha.1
+  ctx-summary  running  context summary  0.1.0-alpha.1  commands=compact events=context
+  ctx-truncate  running  context truncation  0.1.0-alpha.1  events=tool_result
+  permission  disabled  permission  0.1.0-alpha.1
+  tool-find  disabled  find  0.1.0-alpha.1
+  ctx-compress  disabled  context compression  0.1.0-alpha.1
 ```
 
 每行格式为 `  <id>  <state>  <name>  <version>  [tools=N] [commands=a,b] [events=x,y] [error: ...]`；`state` 为 `running`、`failed`、`exited`（启动后中途退出）或 `disabled`。排序与加载顺序见 [配置与环境](docs/configuration.md)。
