@@ -1,7 +1,7 @@
 {
   "id": "usage",
   "name": "usage",
-  "version": "0.2.0-alpha.1",
+  "version": "0.1.0-alpha.1",
   "description": "Track token usage per session",
   "command": "mini-harness-ext",
   "args": [
