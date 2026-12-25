@@ -557,8 +557,9 @@ fn main() -> Result<(), String> {
 常用命令：
 
 ```bash
-cargo build --release --workspace     # 构建全部二进制
+cargo build --workspace               # 先构建 workspace（集成测试会调用 target/debug/mini-harness-ext）
 cargo test --workspace                # 运行单元/集成测试（含 mock HTTP 与插件宿主测试）
+cargo build --release --workspace     # 构建发布二进制
 cargo run --release -- --plugin-dir plugins --command plugins
 ./scripts/package.sh                  # 打包并验证发行包
 ```
