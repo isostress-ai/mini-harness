@@ -16,7 +16,7 @@
 
 - **插件化**：13 个官方插件各自运行在独立子进程中，通过 stdin/stdout 上的 JSON-RPC（NDJSON）与内核通信；任意语言都可以写插件（见 [PLUGINS.md](PLUGINS.md)）。
 - **默认启用的官方插件**：`read`、`write`、`edit`、`bash` 四个工具，以及上下文截断（`ctx-truncate`）、自动摘要（`ctx-summary`）、重试（`retry`）三个行为插件。其余 6 个插件（列目录、内容搜索、文件查找、压缩工具集、用量统计、权限确认）默认关闭，按需开启。
-- **Provider**：`--provider` 支持 `openai`、`anthropic`、`deepseek` 三个选项，对应两套协议：`openai` 与 `deepseek` 使用 OpenAI 兼容的 Chat Completions 协议，`anthropic` 使用 Anthropic Messages 协议；可用 `--base-url` 接入兼容协议的本地服务。
+- **Provider 协议**：Anthropic Messages 与 Chat Completions；可用 `--base-url` 接入兼容协议的本地服务。
 - **数据目录与审计**：会话、审计日志、配置、插件状态集中在一个数据目录（默认 `<可执行文件目录>/data`，可用 `--data-dir` 指定）；每次模型请求/响应与钩子事件写入 JSONL 审计日志，`/export` 导出上下文报告。
 - **会话 v2**：消息与压缩记录统一为带 `seq` 的 entries；兼容读取旧版（schema 1）的会话文件并自动迁移。
 - **命令模式**：`--command` 可以执行 `/help`、`plugins`、`/export json -`、`/compact` 等命令后直接退出。
@@ -106,7 +106,7 @@ echo "只回答 ok" | ./mini-harness --print --model <model>
 | `[PROMPT]` | 提示词。给出位置参数时运行一轮后退出 |
 | `-p`, `--print` | 单轮模式；没有位置参数时从 stdin 读取提示词 |
 | `--command <TEXT>` | 执行一条命令（如 `"/help"`、`"plugins"`、`"/export json -"`）后退出；命令名前的 `/` 可省略 |
-| `--provider <NAME>` | provider 选项：`openai`、`deepseek`（二者走 OpenAI 兼容协议）、`anthropic`（Anthropic Messages 协议）；默认 `openai`，或沿用恢复会话的 provider |
+| `--provider <NAME>` | provider 选项：`openai`、`anthropic`、`deepseek`（默认 `openai`，或沿用恢复会话的 provider） |
 | `--base-url <URL>` | 覆盖 provider 的 base URL |
 | `--model <MODEL>` | 模型名（未指定时回退到 `MINI_MODEL` / 会话保存的模型） |
 | `--key-file <PATH>` | 从文件读取 API key（去除首尾空白；空文件报错） |
