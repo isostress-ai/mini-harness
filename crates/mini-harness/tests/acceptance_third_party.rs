@@ -84,7 +84,7 @@ fn fake_plugin_tool_event_command_and_host_calls() {
     let init_text = read_text(&data.join("fake-init.json"));
     let init: Value = serde_json::from_str(&init_text).expect("fake-init.json is JSON");
     assert_eq!(init["protocolVersion"], 1);
-    assert_eq!(init["coreVersion"], "0.2.0-alpha.1");
+    assert_eq!(init["coreVersion"], "0.1.0-alpha.1");
     assert_eq!(init["mode"], "print");
     assert_eq!(init["hasUI"], false);
     assert_eq!(init["sessionId"], sid);

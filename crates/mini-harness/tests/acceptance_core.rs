@@ -36,19 +36,19 @@ fn default_plugin_set_is_seven_of_thirteen() {
 
     let expected = "\
 plugins: 7/13 enabled, 7 running
-  ctx-summary  running  context summary  0.2.0-alpha.1  commands=compact events=context
-  ctx-truncate  running  context truncation  0.2.0-alpha.1  events=tool_result
-  permission  disabled  permission  0.2.0-alpha.1
-  retry  running  retry  0.2.0-alpha.1  events=provider_error
-  tool-bash  running  bash  0.2.0-alpha.1  tools=1
-  tool-edit  running  edit  0.2.0-alpha.1  tools=1
-  tool-find  disabled  find  0.2.0-alpha.1
-  tool-grep  disabled  grep  0.2.0-alpha.1
-  tool-ls  disabled  ls  0.2.0-alpha.1
-  tool-read  running  read  0.2.0-alpha.1  tools=1
-  tool-write  running  write  0.2.0-alpha.1  tools=1
-  usage  disabled  usage  0.2.0-alpha.1
-  ctx-compress  disabled  context compression  0.2.0-alpha.1
+  ctx-summary  running  context summary  0.1.0-alpha.1  commands=compact events=context
+  ctx-truncate  running  context truncation  0.1.0-alpha.1  events=tool_result
+  permission  disabled  permission  0.1.0-alpha.1
+  retry  running  retry  0.1.0-alpha.1  events=provider_error
+  tool-bash  running  bash  0.1.0-alpha.1  tools=1
+  tool-edit  running  edit  0.1.0-alpha.1  tools=1
+  tool-find  disabled  find  0.1.0-alpha.1
+  tool-grep  disabled  grep  0.1.0-alpha.1
+  tool-ls  disabled  ls  0.1.0-alpha.1
+  tool-read  running  read  0.1.0-alpha.1  tools=1
+  tool-write  running  write  0.1.0-alpha.1  tools=1
+  usage  disabled  usage  0.1.0-alpha.1
+  ctx-compress  disabled  context compression  0.1.0-alpha.1
 ";
     assert_eq!(stdout(&output), expected);
 
@@ -82,8 +82,8 @@ fn enable_disable_flags_and_no_plugins() {
     assert!(output.status.success());
     let out = stdout(&output);
     assert!(out.starts_with("plugins: 6/13 enabled, 6 running\n"), "{out}");
-    assert!(out.contains("  tool-bash  disabled  bash  0.2.0-alpha.1\n"), "{out}");
-    assert!(out.contains("  tool-read  running  read  0.2.0-alpha.1  tools=1\n"), "{out}");
+    assert!(out.contains("  tool-bash  disabled  bash  0.1.0-alpha.1\n"), "{out}");
+    assert!(out.contains("  tool-read  running  read  0.1.0-alpha.1  tools=1\n"), "{out}");
 
     // `--enable` turns on default-off plugins without touching the default set.
     let output = run_official_offline(
@@ -103,12 +103,12 @@ fn enable_disable_flags_and_no_plugins() {
     let out = stdout(&output);
     assert!(out.starts_with("plugins: 10/13 enabled, 10 running\n"), "{out}");
     assert!(
-        out.contains("  ctx-compress  running  context compression  0.2.0-alpha.1  tools=5 events=context\n"),
+        out.contains("  ctx-compress  running  context compression  0.1.0-alpha.1  tools=5 events=context\n"),
         "{out}"
     );
-    assert!(out.contains("  tool-ls  running  ls  0.2.0-alpha.1  tools=1\n"), "{out}");
+    assert!(out.contains("  tool-ls  running  ls  0.1.0-alpha.1  tools=1\n"), "{out}");
     assert!(
-        out.contains("  usage  running  usage  0.2.0-alpha.1  commands=usage events=turn_end\n"),
+        out.contains("  usage  running  usage  0.1.0-alpha.1  commands=usage events=turn_end\n"),
         "{out}"
     );
 
@@ -133,10 +133,10 @@ fn enable_disable_flags_and_no_plugins() {
     let out = stdout(&output);
     assert!(out.starts_with("plugins: 7/13 enabled, 7 running\n"), "{out}");
     assert!(
-        out.contains("  permission  running  permission  0.2.0-alpha.1  events=tool_call\n"),
+        out.contains("  permission  running  permission  0.1.0-alpha.1  events=tool_call\n"),
         "{out}"
     );
-    assert!(out.contains("  retry  disabled  retry  0.2.0-alpha.1\n"), "{out}");
+    assert!(out.contains("  retry  disabled  retry  0.1.0-alpha.1\n"), "{out}");
 }
 
 /// `--no-plugins` prints a plain completion with no tools, a single request,
@@ -504,7 +504,7 @@ fn permission_print_mode_auto_denies() {
     );
     // The plugin is listed as running and subscribed to tool_call.
     let plugins = run_official_offline(&data, &["--enable", "permission", "--command", "plugins"]);
-    assert!(stdout(&plugins).contains("  permission  running  permission  0.2.0-alpha.1  events=tool_call\n"));
+    assert!(stdout(&plugins).contains("  permission  running  permission  0.1.0-alpha.1  events=tool_call\n"));
 }
 
 /// The `ask` setting controls which tools prompt: with `ask:["write"]` in

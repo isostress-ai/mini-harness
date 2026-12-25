@@ -1186,7 +1186,7 @@ mod tests {
         PluginManifest {
             id: id.to_string(),
             name: None,
-            version: "0.2.0-alpha.1".to_string(),
+            version: "0.1.0-alpha.1".to_string(),
             description: String::new(),
             command: "mini-harness-ext".to_string(),
             args: vec![id.to_string()],
