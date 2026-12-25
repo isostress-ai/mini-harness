@@ -6,6 +6,11 @@
 
 mod common;
 
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
 use common::*;
 use serde_json::{json, Value};
 
@@ -860,3 +865,333 @@ fn tools_command_lists_available_tools() {
     assert!(out.contains("write"), "missing write in `--command tools`:\n{out}");
     assert!(!out.contains('?'), "unknown tool placeholder in:\n{out}");
 }
+
+// ---------------------------------------------------------------------------
+// keyless base URL detection
+// ---------------------------------------------------------------------------
+
+/// With no API key set, a base URL that merely embeds `localhost` in its host
+/// or query is not treated as local and fails before any request. An exact
+/// loopback base URL remains usable without a key.
+#[test]
+fn keyless_base_url_requires_an_exact_local_host() {
+    let temp = TempDir::new("local-url");
+    let data = temp.data_dir();
+    let data_arg = data.to_str().expect("utf-8 data dir");
+
+    for base_url in [
+        "http://192.0.2.1:18766/v1?x=localhost",
+        "http://localhost.evil.invalid/v1",
+        "http://127.0.0.1.evil.invalid/v1",
+        "http://evil.localhost/v1",
+        "http://x@localhost.evil.invalid/v1",
+    ] {
+        let output = run_clean(
+            &[
+                "--data-dir",
+                data_arg,
+                "--provider",
+                "openai",
+                "--base-url",
+                base_url,
+                "--model",
+                "mock",
+                "-p",
+                "hi",
+            ],
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(1), "base url: {base_url}");
+        assert_eq!(stdout(&output), "", "base url: {base_url}");
+        assert!(
+            stderr(&output).starts_with("error: no API key found: "),
+            "base url: {base_url}, stderr: {}",
+            stderr(&output)
+        );
+    }
+
+    let mock = MockServer::start(vec![final_sse("local ok")]);
+    let local_url = mock.base_url();
+    let output = run_clean(
+        &[
+            "--data-dir",
+            data_arg,
+            "--provider",
+            "openai",
+            "--base-url",
+            &local_url,
+            "--model",
+            "mock",
+            "-p",
+            "hi",
+        ],
+        &[],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "local ok\n");
+    assert_eq!(mock.requests().len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// bash timeout, signal and cancellation
+// ---------------------------------------------------------------------------
+
+/// A command that exceeds its timeout is killed as a process group and the
+/// tool result ends with `[exit code: 124]`; the turn completes promptly.
+#[test]
+fn bash_timeout_kills_hung_sleep_and_reports_124() {
+    let temp = TempDir::new("bash-timeout");
+    let data = temp.data_dir();
+    let mock = MockServer::start(vec![
+        tool_calls_sse(&[("call_sleep", "bash", r#"{"command":"sleep 5","timeout":1}"#)]),
+        final_sse("done"),
+    ]);
+
+    let started = Instant::now();
+    let output = run_official(&mock, &data, &["-p", "run sleep"]);
+    let elapsed = started.elapsed();
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "done\n");
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "timeout should fire quickly, took {elapsed:?}"
+    );
+
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    let tools = tool_messages(&requests[1]);
+    assert_eq!(tools.len(), 1);
+    let content = tools[0]["content"].as_str().unwrap_or("");
+    assert!(
+        content.contains("[exit code: 124]"),
+        "tool output: {content:?}"
+    );
+}
+
+/// Background children (`sleep 30 & wait`) are killed together with the shell
+/// when the timeout fires, so the pipes close and the call returns promptly.
+#[test]
+fn bash_timeout_kills_background_children_in_process_group() {
+    let temp = TempDir::new("bash-timeout-bg");
+    let data = temp.data_dir();
+    let mock = MockServer::start(vec![
+        tool_calls_sse(&[(
+            "call_bg",
+            "bash",
+            r#"{"command":"sleep 30 & wait","timeout":1}"#,
+        )]),
+        final_sse("done"),
+    ]);
+
+    let started = Instant::now();
+    let output = run_official(&mock, &data, &["-p", "run bg sleep"]);
+    let elapsed = started.elapsed();
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "done\n");
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "background children must not keep the call open, took {elapsed:?}"
+    );
+
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    let tools = tool_messages(&requests[1]);
+    assert_eq!(tools.len(), 1);
+    let content = tools[0]["content"].as_str().unwrap_or("");
+    assert!(
+        content.contains("[exit code: 124]"),
+        "tool output: {content:?}"
+    );
+}
+
+/// A command terminated by a signal reports `[terminated by signal]`.
+#[test]
+fn bash_signal_termination_is_reported() {
+    let temp = TempDir::new("bash-signal");
+    let data = temp.data_dir();
+    let mock = MockServer::start(vec![
+        tool_calls_sse(&[(
+            "call_sig",
+            "bash",
+            r#"{"command":"kill -TERM $$","timeout":10}"#,
+        )]),
+        final_sse("done"),
+    ]);
+
+    let output = run_official(&mock, &data, &["-p", "signal self"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "done\n");
+
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    let tools = tool_messages(&requests[1]);
+    assert_eq!(tools.len(), 1);
+    let content = tools[0]["content"].as_str().unwrap_or("");
+    assert!(
+        content.contains("[terminated by signal]"),
+        "tool output: {content:?}"
+    );
+}
+
+/// Read the numeric pid from `path` once the command has written it.
+fn wait_for_pid(path: &Path, timeout: Duration) -> Option<u32> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(pid) = text.trim().parse::<u32>() {
+                return Some(pid);
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether `pid` is no longer running (a zombie waiting to be reaped counts
+/// as terminated).
+fn process_terminated(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Err(_) => true,
+            Ok(stat) => stat
+                .rsplit_once(')')
+                .map(|(_, rest)| rest.trim_start().starts_with('Z'))
+                .unwrap_or(false),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        !Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+}
+
+fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if process_terminated(pid) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// SIGINT sent to the CLI while a bash tool call is running cancels the turn:
+/// exit code 130, the cancellation messages are printed, the process exits
+/// promptly, and the whole bash process group (shell + background `sleep`) is
+/// terminated.
+#[test]
+fn cli_sigint_cancels_running_bash_turn_and_kills_children() {
+    let temp = TempDir::new("sigint-cancel");
+    let data = temp.data_dir();
+    let shell_pid_file = temp.path().join("shell.pid");
+    let sleep_pid_file = temp.path().join("sleep.pid");
+    let command = format!(
+        "echo $$ > '{}'; sleep 30 & echo $! > '{}'; wait",
+        shell_pid_file.display(),
+        sleep_pid_file.display()
+    );
+    let args = json!({"command": command, "timeout": 60}).to_string();
+    let mock = MockServer::start(vec![tool_calls_sse(&[("call_sleep", "bash", &args)])]);
+
+    let stdout_path = temp.path().join("stdout.txt");
+    let stderr_path = temp.path().join("stderr.txt");
+    let stdout_file = fs::File::create(&stdout_path).expect("create stdout file");
+    let stderr_file = fs::File::create(&stderr_path).expect("create stderr file");
+
+    let mut child = harness_command(&mock, &data);
+    child
+        .arg("--plugin-dir")
+        .arg(official_plugins_dir())
+        .arg("-p")
+        .arg("run a blocking bash command")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout_file))
+        .stderr(Stdio::from(stderr_file));
+    let mut process = child.spawn().expect("spawn mini-harness");
+
+    // Wait until the bash tool is actually running: both the shell and its
+    // background `sleep` child have reported their pids.
+    let shell_pid = wait_for_pid(&shell_pid_file, Duration::from_secs(10)).unwrap_or_else(|| {
+        let _ = process.kill();
+        let _ = process.wait();
+        panic!(
+            "bash tool did not start (shell pid missing); stderr: {}",
+            fs::read_to_string(&stderr_path).unwrap_or_default()
+        );
+    });
+    let sleep_pid = wait_for_pid(&sleep_pid_file, Duration::from_secs(5)).unwrap_or_else(|| {
+        let _ = process.kill();
+        let _ = process.wait();
+        panic!("bash background sleep pid missing");
+    });
+    assert_eq!(
+        mock.request_count(),
+        1,
+        "the provider request should already be in flight"
+    );
+
+    let sent = Command::new("kill")
+        .args(["-INT", &process.id().to_string()])
+        .status()
+        .expect("send SIGINT to mini-harness");
+    assert!(sent.success(), "kill -INT failed: {sent}");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        match process.try_wait().expect("poll mini-harness") {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = process.kill();
+                let _ = process.wait();
+                panic!(
+                    "mini-harness did not exit within 10s after SIGINT; stderr: {}",
+                    fs::read_to_string(&stderr_path).unwrap_or_default()
+                );
+            }
+            None => std::thread::sleep(Duration::from_millis(25)),
+        }
+    };
+
+    let stdout_text = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr_text = fs::read_to_string(&stderr_path).unwrap_or_default();
+    assert_eq!(
+        status.code(),
+        Some(130),
+        "expected exit code 130 after cancellation; stdout: {stdout_text:?}, stderr: {stderr_text:?}"
+    );
+    assert!(
+        stderr_text.contains("(cancelling...)"),
+        "missing cancellation acknowledgement; stderr: {stderr_text:?}"
+    );
+    assert!(
+        stderr_text.contains("(turn cancelled)"),
+        "missing turn-cancelled message; stderr: {stderr_text:?}"
+    );
+    assert!(
+        !stdout_text.contains("done"),
+        "a cancelled turn must not complete; stdout: {stdout_text:?}"
+    );
+
+    // The bash process group must be gone: shell and background child.
+    assert!(
+        wait_for_process_exit(shell_pid, Duration::from_secs(5)),
+        "bash shell {shell_pid} still running after cancellation"
+    );
+    assert!(
+        wait_for_process_exit(sleep_pid, Duration::from_secs(5)),
+        "bash background child {sleep_pid} still running after cancellation"
+    );
+}
+

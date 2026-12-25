@@ -1,6 +1,7 @@
 //! Shared harness for mini-harness integration tests.
 //!
-//! * A tiny mock OpenAI-compatible HTTP server (shared by the acceptance tests) that records every request and plays back queued responses.
+//! * A tiny mock OpenAI-compatible HTTP server that records every request and
+//!   plays back queued responses.
 //! * Helpers for spawning the real `mini-harness` binary, building per-test
 //!   data directories, installing the fake third-party plugin, and reading
 //!   sessions / audit logs.
@@ -593,6 +594,7 @@ pub fn harness_command(mock: &MockServer, data_dir: &Path) -> Command {
         .arg("mock")
         .env_remove("DEEPSEEK_API_KEY")
         .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         .env_remove("MINI_API_KEY")
         .env_remove("MINI_HARNESS_PLUGIN_DIR")
         .env_remove("FAKE_MODE")
@@ -697,6 +699,7 @@ pub fn run_offline(data_dir: &Path, args: &[&str]) -> Output {
         .arg("mock")
         .env_remove("DEEPSEEK_API_KEY")
         .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         .env_remove("MINI_API_KEY")
         .env_remove("MINI_HARNESS_PLUGIN_DIR")
         .env_remove("FAKE_MODE")
@@ -714,6 +717,28 @@ pub fn run_official_offline(data_dir: &Path, args: &[&str]) -> Output {
     full.extend(args.iter().map(|s| s.to_string()));
     let refs: Vec<&str> = full.iter().map(String::as_str).collect();
     run_offline(data_dir, &refs)
+}
+
+/// Run the binary with a clean key/plugin environment and caller-provided CLI
+/// args. The caller supplies the full argument list, including `--data-dir`
+/// and `--base-url`.
+pub fn run_clean(args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(BIN);
+    command
+        .env_remove("DEEPSEEK_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("MINI_API_KEY")
+        .env_remove("MINI_HARNESS_PLUGIN_DIR")
+        .env_remove("FAKE_MODE")
+        .env_remove("FAKE_ECHO")
+        .env_remove("FAKE_SECRET");
+    command.args(args);
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    command.stdin(Stdio::null());
+    command.output().expect("run mini-harness clean")
 }
 
 /// stdout as UTF-8 (lossy).
