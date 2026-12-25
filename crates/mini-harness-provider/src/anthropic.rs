@@ -1,9 +1,11 @@
 //! Anthropic Messages API transport. Supports streaming SSE assembly and
-//! non-streaming responses, with the same internal tool-call wire format as the OpenAI-compatible provider.
+//! non-streaming responses, with the same internal tool-call wire format as
+//! the OpenAI-compatible provider.
 
 use super::{
-    http_error, messages_url, reject_system_roles, truncate, ChatRequest, ChatResponse,
-    FunctionCall, Message, Provider, ProviderError, StreamEvent, ToolCall, Usage,
+    http_error, messages_url, redact_secrets, redact_transport_error, reject_system_roles,
+    truncate, ChatRequest,
+    ChatResponse, FunctionCall, Message, Provider, ProviderError, StreamEvent, ToolCall, Usage,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -66,9 +68,10 @@ impl AnthropicProvider {
                 let text = response.into_string().unwrap_or_default();
                 Err(http_error(status, retry_after.as_deref(), &text))
             }
-            Err(ureq::Error::Transport(error)) => {
-                Err(ProviderError::network(format!("HTTP request failed: {error}")))
-            }
+            Err(ureq::Error::Transport(error)) => Err(ProviderError::network(format!(
+                "HTTP request failed: {}",
+                redact_transport_error(&error.to_string())
+            ))),
         }
     }
 }
@@ -247,13 +250,13 @@ fn parse_completion(value: &Value) -> Result<ChatResponse, ProviderError> {
         let detail = value.get("error").unwrap_or(value);
         return Err(ProviderError::invalid(format!(
             "API error: {}",
-            truncate(&detail.to_string(), 2000)
+            truncate(&redact_secrets(&detail.to_string()), 2000)
         )));
     }
     let blocks = value.get("content").and_then(Value::as_array).ok_or_else(|| {
         ProviderError::invalid(format!(
             "response has no content blocks: {}",
-            truncate(&value.to_string(), 1000)
+            truncate(&redact_secrets(&value.to_string()), 1000)
         ))
     })?;
     let mut content = String::new();
@@ -365,7 +368,7 @@ fn parse_sse_stream<R: BufRead>(
         let value: Value = serde_json::from_str(data).map_err(|error| {
             ProviderError::stream(format!(
                 "invalid SSE JSON: {error}; raw: {}",
-                truncate(data, 400)
+                truncate(&redact_secrets(data), 400)
             ))
         })?;
         match value.get("type").and_then(Value::as_str).unwrap_or("") {
@@ -472,7 +475,7 @@ fn parse_sse_stream<R: BufRead>(
                 let detail = value.get("error").unwrap_or(&value);
                 return Err(ProviderError::stream(format!(
                     "API error: {}",
-                    truncate(&detail.to_string(), 2000)
+                    truncate(&redact_secrets(&detail.to_string()), 2000)
                 )));
             }
             "message_stop" => {
@@ -769,6 +772,42 @@ mod tests {
     }
 
     #[test]
+    fn parse_non_stream_error_payload_redacts_secrets() {
+        let error = parse_completion(&json!({
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "message": "bad request",
+                "api_key": "sk-ant-abcdefgh123456"
+            }
+        }))
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert!(error.to_string().contains("bad request"), "error: {error}");
+        assert!(
+            !error.to_string().contains("abcdefgh123456"),
+            "error: {error}"
+        );
+        assert!(error.to_string().contains("[REDACTED]"), "error: {error}");
+    }
+
+    #[test]
+    fn parse_non_stream_missing_content_echo_is_redacted() {
+        let error = parse_completion(&json!({
+            "id": "msg_2",
+            "api_key": "sk-ant-abcdefgh123456"
+        }))
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert!(error.to_string().contains("content"), "error: {error}");
+        assert!(
+            !error.to_string().contains("abcdefgh123456"),
+            "error: {error}"
+        );
+        assert!(error.to_string().contains("[REDACTED]"), "error: {error}");
+    }
+
+    #[test]
     fn parse_stream_text_usage_and_stop_reason() {
         let body = concat!(
             "event: message_start\n",
@@ -899,6 +938,39 @@ mod tests {
     }
 
     #[test]
+    fn stream_malformed_sse_raw_is_redacted() {
+        let body = "data: {not json api_key=topsecret123}\n\ndata: {\"type\":\"message_stop\"}\n\n";
+        let cancel = AtomicBool::new(false);
+        let (result, _) = collect(body, &cancel);
+        let error = result.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Stream);
+        assert!(
+            error.to_string().contains("invalid SSE JSON"),
+            "error: {error}"
+        );
+        assert!(!error.to_string().contains("topsecret123"), "error: {error}");
+        assert!(error.to_string().contains("[REDACTED]"), "error: {error}");
+    }
+
+    #[test]
+    fn stream_error_event_redacts_secrets() {
+        let body = concat!(
+            "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\",\"api_key\":\"sk-ant-abcdefgh123456\"}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let cancel = AtomicBool::new(false);
+        let (result, _) = collect(body, &cancel);
+        let error = result.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Stream);
+        assert!(error.to_string().contains("overloaded"), "error: {error}");
+        assert!(
+            !error.to_string().contains("abcdefgh123456"),
+            "error: {error}"
+        );
+        assert!(error.to_string().contains("[REDACTED]"), "error: {error}");
+    }
+
+    #[test]
     fn cancel_flag_cancels_stream_with_exact_cancelled_display() {
         let body = "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n";
         let cancel = AtomicBool::new(true);
@@ -907,5 +979,40 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::Cancelled);
         assert_eq!(error.to_string(), "cancelled");
         assert!(events.is_empty());
+    }
+
+    #[test]
+    fn transport_error_redacts_url_userinfo() {
+        // Port 1 refuses immediately, so this never leaves loopback.
+        let provider = AnthropicProvider::new(
+            "http://user:supersecret@127.0.0.1:1/v1",
+            Some("sk-ant-abcdefgh123456".into()),
+        )
+        .with_timeout(std::time::Duration::from_secs(2));
+        let cancel = AtomicBool::new(false);
+        let messages = vec![Message::user("hi")];
+        let request = sample_request(&messages, &[], false, &cancel);
+        let error = provider.chat(request, &mut |_| {}).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Network);
+        assert!(
+            !error.message.contains("supersecret"),
+            "password leaked: {}",
+            error.message
+        );
+        assert!(
+            !error.message.contains("user:supersecret"),
+            "userinfo leaked: {}",
+            error.message
+        );
+        assert!(
+            error.message.contains("[REDACTED]"),
+            "error: {}",
+            error.message
+        );
+        assert!(
+            error.message.contains("127.0.0.1:1"),
+            "host lost: {}",
+            error.message
+        );
     }
 }
