@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-tool-ls"
-version = "0.2.0-alpha.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "mini-harness-plugin-sdk",
  "serde_json",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-tool-read"
-version = "0.2.0-alpha.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "mini-harness-plugin-sdk",
  "serde_json",
