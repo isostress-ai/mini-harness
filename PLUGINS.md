@@ -179,7 +179,7 @@ mini-harness --plugin-dir plugins --plugin ./my-plugin --data-dir ./data-demo
 1. **显式 `--plugin <PATH>`**：可重复，`PATH` 是 `plugin.json` 文件或包含它的目录，按命令行顺序加载；manifest 加载失败直接报错退出。
 2. **插件目录扫描**：`--plugin-dir <DIR>` > 环境变量 `MINI_HARNESS_PLUGIN_DIR` > `<可执行文件所在目录>/plugins`（仅当存在时）。扫描 `<plugin-dir>/` 下每个子目录的 `plugin.json`，不递归；缺 `plugin.json` 或 manifest 无效只打印 warning 并跳过。
 
-显式插件先于目录插件；合并后按 **`(order, 目录名)`** 升序排序（`order` 缺省 0，目录名是 manifest 所在目录的目录名）。`id` 重复时保留先发现者并告警。`plugins/README.md`（若存在）不影响发现。官方插件为 `plugins/<id>/plugin.json`，`command` 是 `mini-harness-ext`、`args` 是 `[<id>]`；`mini-harness-ext` 随发行包放在可执行文件同级目录，裸命令名会优先在 `<exe_dir>` 下找到它。
+显式插件先于扫描插件：显式 `--plugin` 按命令行顺序排在最前，扫描到的目录插件按 **`(order, 目录名)`** 升序排在后面（两者不合并排序；`order` 缺省 0，目录名是 manifest 所在目录的目录名）。`id` 重复时保留先发现者并告警。`plugins/README.md`（若存在）不影响发现。官方插件为 `plugins/<id>/plugin.json`，`command` 是 `mini-harness-ext`、`args` 是 `[<id>]`；`mini-harness-ext` 随发行包放在可执行文件同级目录，裸命令名会优先在 `<exe_dir>` 下找到它。
 
 ### 3.2 启用规则
 启用优先级从低到高：manifest 的 `defaultEnabled`（缺省 `true`）→ `config.json` 的 `plugins.enable` / `plugins.disable`（位于 `<data-dir>/config.json`）→ 命令行 `--enable <ID>` / `--disable <ID>`（可重复）。`--enable` / `--disable` 指定不存在的 id 会在启动时报错退出；`config.json` 中的未知 id 只告警。被禁用的插件不启动（不 spawn、不注册工具/命令/事件），在 `/plugins` 中显示为 `disabled`。`--no-plugins` 跳过以上全部步骤：不加载任何插件，也不创建/扫描插件目录，此时没有工具、插件命令与钩子。
@@ -205,7 +205,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 | `command` | string | 是 | — | 可执行文件或脚本；非空；解析规则见 3.3 |
 | `args` | string[] | 否 | `[]` | 追加到 `command` 之后的参数 |
 | `defaultEnabled` | bool | 否 | `true` | 未配置 `config.json`/命令行覆盖时是否启用 |
-| `order` | integer | 否 | `0` | 加载/事件顺序，小者在前；同 `order` 按目录名；显式 `--plugin` 之间按给出顺序 |
+| `order` | integer | 否 | `0` | 加载/事件顺序，小者在前；同 `order` 按目录名；用于扫描到的目录插件；显式 `--plugin` 之间按给出顺序且始终排在最前 |
 | `env` | string[] | 否 | `[]` | 额外从内核环境透传给插件的环境变量名（见第 10 节） |
 | `settings` | any JSON | 否 | `null` | 插件配置的默认值；与 `config.json` 的 `plugins.settings.<id>` 浅合并后随 `initialize` 下发 |
 
@@ -236,7 +236,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
  │ close stdin；最多等 1s；超时 kill       │
 ```
 
-- 所有**已启用**插件按加载顺序（`order`，同序按目录名）**依次**启动；`initialize` 超时 10 秒。初始化失败（spawn 失败、超时、回复非法）只影响该插件：状态 `failed`，`/plugins` 显示 `error: ...`，写审计 `plugin_error`（`phase: "initialize"`），其余插件继续启动；失败插件不重试。
+- 所有**已启用**插件按加载顺序（先显式 `--plugin` 的命令行顺序，再扫描插件按 `order`、同序按目录名）**依次**启动；`initialize` 超时 10 秒。初始化失败（spawn 失败、超时、回复非法）只影响该插件：状态 `failed`，`/plugins` 显示 `error: ...`，写审计 `plugin_error`（`phase: "initialize"`），其余插件继续启动；失败插件不重试。
 - 校验通过后，内核先发送 `initialized` **通知**（无 `id`、`params` 为 `{}`、无需回复），再登记工具/命令/事件并进入 `session_start` 阶段。插件可忽略该通知；依赖它做启动动作时请在读取循环中处理（Python 示例的 `handle_notification` 已能接住）。
 - `session_start` 在所有插件启动后发给订阅它的插件（含 `--command`、`--print`、REPL 等所有加载插件的模式）；失败只记 warning 与审计 `plugin_error`（`phase: "session_start"`），不影响其他插件。
 - 运行期：内核发给**同一插件**的请求串行（SDK 单线程处理；其他实现也应逐条处理），不同插件之间可并行。插件可在处理 `event`/`command.run` 时反向调用 host 方法（如 `llm.complete`、`ctx.getContext`）；只要不在等待 host 响应时阻塞对内核请求的读取即可（Python 示例的 `call_host` 会边等边处理内核通知，但不处理内核新请求；需要嵌套处理时请用独立读线程，SDK 已内置）。
@@ -578,7 +578,7 @@ pub trait Plugin: Default + 'static {
 ## 13. 最佳实践与协议限制
 - **工具结果面向模型**：`content` 用简洁英文；需要给用户看的说明放 `ui.notify`。工具失败用 `isError: true` 或 `ToolOutcome::err`，把可操作的错误信息写进 `content`，不要直接让插件崩溃。
 - **命名**：工具名保持 `^[A-Za-z0-9_-]{1,64}$` 且全局唯一（前缀化，如 `mytool_*`）；命令名避开内置命令（`help`、`status`、`sessions`、`tools`、`plugins`、`new`、`resume`、`context`、`export`、`compress`、`quit`）和 `exit`。
-- **事件处理要快**：`context`/`tool_result` 等钩子有 180 秒超时，按加载序同步执行；耗时操作（如 `llm.complete`）应设合理上限并处理失败。`context` 事件里调用 `session.compact` 后不要同时返回 `messages`（会被忽略）。多个插件订阅同一事件时按 `(order, 目录名)` 排序，先运行插件的结果传给后运行插件。
+- **事件处理要快**：`context`/`tool_result` 等钩子有 180 秒超时，按加载序同步执行；耗时操作（如 `llm.complete`）应设合理上限并处理失败。`context` 事件里调用 `session.compact` 后不要同时返回 `messages`（会被忽略）。多个插件订阅同一事件时按加载顺序（先显式 `--plugin` 的命令行顺序，再扫描插件按 `(order, 目录名)`）排序，先运行插件的结果传给后运行插件。
 - **权限插件是确认层，不是安全边界**：`permission` 默认关闭；启用后对 `ask` 列表中的工具（默认 `bash`/`write`/`edit`，可配置）逐一 `ui.confirm`，非 REPL 模式自动拒绝。第三方插件若提供危险工具，建议同时提供/建议用户启用权限插件，或在自己的 `tool_call` 钩子里做限制。
 - **持久化**：写到 `<dataDir>/plugins/<你的 id>/`（必要时 `create_dir_all`）；文件名按 `sessionId` 区分；写临时文件再 rename，避免半写。官方 `ctx-compress` 与 `usage` 已采用临时文件 + rename 的原子写；`ctx-compress` 读取失败的状态文件会改名为 `.corrupt` 后重新开始。不要依赖进程退出时保存（崩溃会丢）。
 - **不要在插件里缓存配置/密钥**：`settings` 在启动时下发；密钥通过 `llm.complete` 间接使用，插件不应尝试读取环境变量中的密钥（内核也不会传）。

@@ -52,7 +52,7 @@ cargo build --release --workspace
 
 脚本执行以下步骤：
 
-1. 构建：清空 `dist/`；若 `cargo` 不在 `PATH` 但 `$HOME/.cargo/bin/cargo` 存在则自动加入；保留环境中的 `RUSTFLAGS` 并追加路径重映射（`$HOME/.cargo`→`/cargo`、`$HOME`→`/build`），执行 `cargo build --release --workspace --locked`。
+1. 构建：清空 `dist/`；若 `cargo` 不在 `PATH` 但 `$HOME/.cargo/bin/cargo` 存在则自动加入；保留环境中的 `RUSTFLAGS` 并依次追加路径重映射（`$HOME`→`/build`、`$HOME/.cargo`→`/cargo`；rustc 采用最后匹配的前缀，因此 cargo registry 路径落到 `/cargo`），执行 `cargo build --release --workspace --locked`。
 2. 暂存：在 `dist/.staging/` 组装发行包（失败时由 trap 清理），复制 `mini-harness`、`mini-harness-ext`、`plugins/`、`README.md`、`PLUGINS.md`、`LICENSE`，用 `objcopy` 去除二进制中的 `.comment` 段（不可用时回退 `strip`；两者都不可用时告警）。
 3. 自检与冒烟：用 `strings` 检查二进制中 `/home/`、`/Users/`、`$HOME` 与当前用户名的命中数均为 0（`/rustc/` 仅记录并允许，属预编译标准库路径）；确认包内文档、`plugins/` 与源码一致；用临时 `--data-dir` 执行 `--version`、`--command plugins`、`--command help`，并确认包内没有 `data/` 或 `config.json`；全部通过后才 `mv` 到最终目录。
 4. 归档与校验：用 `tar --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name` 加 `gzip -n` 生成 `dist/mini-harness-<version>-<os>-<arch>.tar.gz`，条目不带 `./` 前缀；解压后校验属主/时间戳与禁用条目（`.git`、`docs`、`target`、`audit`、`data`），并用 `diff -r` 确认与发行目录一致；最后生成 `dist/mini-harness-<version>-<os>-<arch>.sha256`（18 个包内文件 + tar 包，可用 `sha256sum -c` 校验）。归档条目经过归一化，在相同环境与工具链下重复构建得到相同的 tar 包 sha256。
@@ -228,7 +228,7 @@ plugins: 7/13 enabled, 7 running
   ctx-compress  disabled  context compression  0.2.0-alpha.1
 ```
 
-每行格式为 `  <id>  <state>  <name>  <version>  [tools=N] [commands=a,b] [events=x,y] [error: ...]`；`state` 为 `running`、`failed`、`exited`（启动后中途退出）或 `disabled`。排序按 `order` 再按目录名（`ctx-compress` 的 `order` 为 10，因此排在最后）。`/sessions` 与 `--list-sessions` 同格式；`/status` 输出会话、provider、model、数据目录、模式、上下文用量、插件与工具概况。
+每行格式为 `  <id>  <state>  <name>  <version>  [tools=N] [commands=a,b] [events=x,y] [error: ...]`；`state` 为 `running`、`failed`、`exited`（启动后中途退出）或 `disabled`。排序按加载顺序（先显式 `--plugin` 的命令行顺序，再扫描插件按 `order`、同序按目录名；`ctx-compress` 的 `order` 为 10，因此在扫描插件中排最后）。`/sessions` 与 `--list-sessions` 同格式；`/status` 输出会话、provider、model、数据目录、模式、上下文用量、插件与工具概况。
 
 ## 插件体系
 
@@ -244,7 +244,7 @@ plugins: 7/13 enabled, 7 running
 | `tool-bash` | 开 | 执行 bash 命令 | 工具 `bash` |
 | `tool-ls` | 关 | 列目录 | 工具 `ls` |
 | `tool-grep` | 关 | 正则搜索文件内容 | 工具 `grep` |
-| `tool-find` | 关 | 按通配符查找文件 | 工具 `find` |
+| `tool-find` | 关 | 按通配符查找文件与目录 | 工具 `find` |
 | `ctx-truncate` | 开 | 截断过长的工具结果 | 事件 `tool_result` |
 | `ctx-summary` | 开 | 上下文接近上限时自动摘要；`/compact` | 命令 `compact`；事件 `context` |
 | `ctx-compress` | 关 | 可选的可逆上下文压缩工具集（配合内核内置 `/compress`） | 工具 `context_status` / `compress` / `decompress` / `absorb` / `search_context`；事件 `context` |
@@ -264,8 +264,8 @@ plugins: 7/13 enabled, 7 running
 
 - 先加载 `--plugin <PATH>` 显式指定的插件（`plugin.json` 文件或包含它的目录），再扫描插件目录。
 - 插件目录来源：`--plugin-dir <DIR>` > `MINI_HARNESS_PLUGIN_DIR` > `<可执行文件目录>/plugins`（仅当该目录存在时）；目录布局为 `<plugin-dir>/<任意子目录>/plugin.json`（每个子目录一个插件）。
-- 发现后按 `(order, 目录名)` 排序；插件 id 重复时保留先发现者并告警；manifest 无效或目录缺少 `plugin.json` 时跳过并告警，不中断启动。
-- 所有启用的插件按加载顺序（`order`，同序按目录名）依次启动，`initialize` 与 `session_start` 各自超时 10 秒；某个插件初始化失败会标记为 `failed`（记录 `error:` 与审计 `plugin_error`），其余插件继续运行。
+- 显式插件按命令行顺序排在最前，扫描到的目录插件按 `(order, 目录名)` 排序后接在后面（两者不合并排序）；插件 id 重复时保留先发现者并告警；manifest 无效或目录缺少 `plugin.json` 时跳过并告警，不中断启动。
+- 所有启用的插件按加载顺序（先显式 `--plugin`，再扫描插件按 `order`、同序按目录名）依次启动，`initialize` 与 `session_start` 各自超时 10 秒；某个插件初始化失败会标记为 `failed`（记录 `error:` 与审计 `plugin_error`），其余插件继续运行。
 - 退出时先向所有运行中的插件发送 `session_shutdown` 事件（超时 5 秒），再 `shutdown` 请求（超时 2 秒）、`exit` 通知并关闭 stdin；等待 1 秒后仍未退出的进程会被杀掉。
 
 ### 配置 `config.json`
@@ -314,7 +314,7 @@ plugins: 7/13 enabled, 7 running
 
 | 工具 | 参数（JSON Schema） | 行为 |
 |---|---|---|
-| `read` | `{ "path": string, "offset"?: integer, "limit"?: integer }` | 读取文件并返回带行号的内容；`offset` 从 1 开始（默认 1），`limit` 默认 2000 行 |
+| `read` | `{ "path": string, "offset"?: integer, "limit"?: integer }` | 读取文件并返回带行号的内容；`offset` 从 1 开始（默认 1），`limit` 默认 2000 行；空文件返回 `(empty file)`，`offset` 超出末行时返回 `(offset N is past the last line; file has M lines)` |
 | `write` | `{ "path": string, "content": string }` | 写入或覆盖文件，自动创建父目录 |
 | `edit` | `{ "path": string, "oldText": string, "newText": string, "replace_all"?: boolean }` | 精确替换文本；默认要求唯一匹配，多处匹配时报错提示补充上下文或设置 `replace_all`；`replace_all: true` 时替换全部。同时接受 `old_string` / `new_string` 作为别名 |
 | `bash` | `{ "command": string, "timeout"?: integer }` | 通过 `bash -lc` 执行命令；`timeout` 单位秒，默认 120（最小 1）；合并 stdout 与 stderr；无输出时返回 `(no output)`；非零退出追加 `[exit code: N]`；超时终止进程组并追加 `[exit code: 124]`；被信号终止追加 `[terminated by signal]`；取消时终止进程组；主命令退出后最多等 0.5 秒让 stdout/stderr 关闭，若后台子进程仍持有管道则向进程组发送 SIGKILL 并再等最多 0.5 秒；逃逸出进程组的后代不会被杀或等待；超过 30000 字符截断并追加 `... (output truncated)` |
@@ -377,7 +377,7 @@ tokens = max( ceil( (len(JSON(可见消息)) + len(JSON(工具定义))) / 4 ), �
 
 | 错误类型 | 是否重试 | 等待 |
 |---|---|---|
-| HTTP `429` | 是 | 有 `Retry-After` 时按 HTTP 语义解析为秒并换算成毫秒，否则指数退避 |
+| HTTP `429` | 是 | 有 `Retry-After` 时按整数或小数秒解析并换算成毫秒（HTTP-date 形式忽略），否则指数退避 |
 | HTTP `5xx` | 是 | 指数退避 |
 | 其他 `4xx` | 否 | — |
 | 网络错误 / 流中断（`network`、`stream`） | 是 | 指数退避 |
