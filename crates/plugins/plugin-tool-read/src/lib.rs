@@ -1,4 +1,4 @@
-//! `plugin-tool-read` — the `read` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-read` — the `read` tool, exposed as a mini-harness plugin.
 //!
 //! This crate is the reference example for tool plugins: it shows the SDK
 //! handshake (declaring a tool in `initialize`), parameter validation, the

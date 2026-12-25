@@ -1,4 +1,4 @@
-//! `plugin-tool-grep` — the `grep` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-grep` — the `grep` tool, exposed as a mini-harness plugin.
 //!
 //! Moved from the built-in `GrepTool`:
 //! same parameter schema, `grep -rnE --color=never`, error handling, output
