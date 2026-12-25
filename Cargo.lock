@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "mini-harness-provider"
-version = "0.2.0-alpha.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "mini-harness-report"
-version = "0.2.0-alpha.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
 ]
