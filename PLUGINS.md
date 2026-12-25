@@ -155,7 +155,7 @@ mini-harness --plugin-dir plugins --plugin ./my-plugin --data-dir ./data-demo
 
 只加载这一个插件时省略 `--plugin-dir plugins`（默认目录 `<exe_dir>/plugins` 不存在时只加载 `--plugin`），或把 `--plugin-dir` 指向空目录；此时 `--command plugins` 输出 `plugins: 1/1 enabled, 1 running` 与同样的 `demo-echo` 行。`--no-plugins` 会禁用**所有**插件（包括 `--plugin` 显式指定的），不要组合使用；日常开发建议保留 `--plugin-dir plugins` 以便同时使用官方工具。
 
-验证通过后，`demo: prefix=..., messages=..., tokens=.../... (...%)` 会出现在终端。`echo` 工具在会话中被调用时（REPL 或 `--print`），`<data-dir>/audit/<sessionId>.jsonl` 中会出现 `demo_tool` 与 `demo_result` 审计事件；`--command` 模式没有会话，`audit.logEvent` 会被丢弃。内核给插件的请求 id 与插件给内核的请求 id 是两套独立编号，各自递增；响应必须原样带回请求的 `id`。
+验证通过后，`demo: prefix=..., messages=..., tokens=.../... (...%)` 会出现在终端。`echo` 工具在会话中被调用时（REPL 或 `--print`），`<data-dir>/audit/<sessionId>.jsonl` 中会出现 `demo_tool` 与 `demo_result` 审计事件；`--command` 模式默认没有会话，`audit.logEvent` 会被丢弃；带 `--resume`/`--session` 的 `--command` 会打开会话，事件写入该会话的审计日志。内核给插件的请求 id 与插件给内核的请求 id 是两套独立编号，各自递增；响应必须原样带回请求的 `id`。
 
 ### 一次 `/demo` 的调用序列
 
@@ -226,7 +226,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
  │── initialize (request) ───────────────▶│
  │◀─────────────── initialize reply ──────│  （校验 protocolVersion/tools/commands/events）
  │── initialized (notification) ──────────▶│  （无需回复；params 为 {}）
- │   （登记工具/命令/事件；失败→failed；所有启用的插件并行启动完成后）│
+ │   （登记工具/命令/事件；失败→failed；所有启用的插件依次启动完成后）│
  │── event(session_start) ───────────────▶│  （仅订阅者）
  │── tool.execute / event / command.run ─▶│  （运行期按需）→ 响应
  │── event(session_shutdown) ────────────▶│  （仅订阅者）
@@ -236,7 +236,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
  │ close stdin；最多等 1s；超时 kill       │
 ```
 
-- 所有**已启用**插件**并行**启动；`initialize` 超时 10 秒。初始化失败（spawn 失败、超时、回复非法）只影响该插件：状态 `failed`，`/plugins` 显示 `error: ...`，写审计 `plugin_error`（`phase: "initialize"`），其余插件继续启动；失败插件不重试。
+- 所有**已启用**插件按加载顺序（`order`，同序按目录名）**依次**启动；`initialize` 超时 10 秒。初始化失败（spawn 失败、超时、回复非法）只影响该插件：状态 `failed`，`/plugins` 显示 `error: ...`，写审计 `plugin_error`（`phase: "initialize"`），其余插件继续启动；失败插件不重试。
 - 校验通过后，内核先发送 `initialized` **通知**（无 `id`、`params` 为 `{}`、无需回复），再登记工具/命令/事件并进入 `session_start` 阶段。插件可忽略该通知；依赖它做启动动作时请在读取循环中处理（Python 示例的 `handle_notification` 已能接住）。
 - `session_start` 在所有插件启动后发给订阅它的插件（含 `--command`、`--print`、REPL 等所有加载插件的模式）；失败只记 warning 与审计 `plugin_error`（`phase: "session_start"`），不影响其他插件。
 - 运行期：内核发给**同一插件**的请求串行（SDK 单线程处理；其他实现也应逐条处理），不同插件之间可并行。插件可在处理 `event`/`command.run` 时反向调用 host 方法（如 `llm.complete`、`ctx.getContext`）；只要不在等待 host 响应时阻塞对内核请求的读取即可（Python 示例的 `call_host` 会边等边处理内核通知，但不处理内核新请求；需要嵌套处理时请用独立读线程，SDK 已内置）。
@@ -248,7 +248,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 ```json
 { "cwd": "/path/to/working/dir", "sessionId": "6b2d6f5d-27b62517", "dataDir": "/path/to/data", "mode": "repl" }
 ```
-- `mode`：`"repl"`（交互）、`"print"`（单轮/`--print`）、`"command"`（`--command`，此时 `sessionId` 为空字符串 `""`，不创建会话）；`sessionId` 为当前会话 id。
+- `mode`：`"repl"`（交互）、`"print"`（单轮/`--print`）、`"command"`（`--command`；默认不创建会话，`sessionId` 为空字符串 `""`；带 `--resume`/`--session` 或执行 `new`/`resume` 时会打开会话）；`sessionId` 为当前会话 id。
 - `dataDir`：内核数据目录（即 `--data-dir` 解析后的路径）；插件持久化数据写这里。
 - `cwd`：内核进程当前工作目录（子进程实际 cwd 在启动时已固定，这里只是逻辑上的工作目录，供工具解析相对路径）。
 
@@ -343,7 +343,7 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 | 方法 | params | 说明 |
 |---|---|---|
 | `ui.notify` | `{ "message": string, "level"?: string }` | 向用户显示一行消息。`repl`/`command` 模式打印到 stdout（`command` 模式每行一个），`print` 模式打印到 stderr。`level`（如 `"info"`/`"warn"`）当前被忽略；`message` 非字符串时为空串。 |
-| `audit.logEvent` | `{ "kind"?: string, "detail"?: any }` | 向当前会话审计日志追加一条 `event` 行；`kind` 缺省 `"event"`，`detail` 缺省 `null`。`--command` 模式若没有会话，则仅在有审计文件时写入（无会话时丢弃）；建议用 `detail` 放结构化对象。 |
+| `audit.logEvent` | `{ "kind"?: string, "detail"?: any }` | 向当前会话审计日志追加一条 `event` 行；`kind` 缺省 `"event"`，`detail` 缺省 `null`。`--command` 模式默认没有会话，事件会被丢弃；带 `--resume`/`--session` 时有会话并写入；建议用 `detail` 放结构化对象。 |
 | 其他 | — | 未知通知打印告警 `unknown host notification \`<name>\`` 并忽略。 |
 
 **请求**（需要内核回复；`id` 用整数，从 1 递增即可）：
@@ -412,15 +412,15 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 | 错误码 | 含义 | 典型来源 |
 |---|---|---|
 | `-32700` | 解析错误 | 非法 JSON 行（SDK 回复 `parse error`；内核忽略非法行并告警） |
-| `-32600` | 非法请求 | 缺少 `method`/参数结构不对 |
+| `-32600` | 保留（当前未使用） | 协议常量 `ERR_INVALID_REQUEST` 仅定义、无使用点；非法请求实际落到 `-32700`、`-32601` 或 `-32602` |
 | `-32601` | 方法不存在 | 插件→内核：未知 host 方法（`unknown host method \`x\``）；内核→插件：插件不认识的方法（SDK 返回 `method not found: x`） |
-| `-32602` | 参数无效 | `llm.complete` 含 `system` 消息；`session.compact` 的 `keptFromSeq` 不存在/不是 user 消息；SDK 缺少必填字符串字段（`missing string field \`x\``） |
+| `-32602` | 参数无效 | 缺少字段或参数结构不对（SDK `invalid initialize params: ...`）；`llm.complete` 含 `system` 消息；`session.compact` 的 `keptFromSeq` 不存在/不是 user 消息；SDK 缺少必填字符串字段（`missing string field \`x\``） |
 | `-32603` | 内部错误 | `llm.complete` 请求失败（`llm.complete failed (<kind>): ...`）；`command.run` 处理器返回错误（`command failed: ...`） |
 | `-32800` | 已取消 | 工具/命令/主机请求在等待期间被取消（`cancelled`） |
 | `-32001` | 无 UI | 保留值，当前内核与 SDK 未返回；无 UI 时内核的 `ui.confirm` 返回 `{"confirmed":false}` |
 | `-32002` | 不可用 | 插件不在运行或无 host 连接；SDK `Host::dummy()` 的所有 host 调用 |
 
-**取消**：用户按 Ctrl-C 时，内核把当前回合/命令标记为取消，并向正在等待的插件发送 `$/cancelRequest`；插件应尽快结束并返回（或直接退出）。SDK 在处理器返回后检查取消标志并回复 `-32800 cancelled`；内核侧对工具调用还有 2 秒额外等待上限。**收到取消并不意味着内核不再需要你的响应**——迟到响应会被丢弃，但最好仍按正常请求回复，避免连接状态错乱。
+**取消**：用户按 Ctrl-C 时，内核把当前回合/命令标记为取消，并向正在等待的插件发送 `$/cancelRequest`；插件应尽快结束并返回（或直接退出）。模型 HTTP 请求进行中取消只置位标志（`--no-stream` 阻塞请求需等响应返回或 `--timeout` 超时）；工具执行期间取消会立即传递到插件。SDK 在处理器返回后检查取消标志并回复 `-32800 cancelled`；内核侧对工具调用还有 2 秒额外等待上限。**收到取消并不意味着内核不再需要你的响应**——迟到响应会被丢弃，但最好仍按正常请求回复，避免连接状态错乱。
 
 **插件故障处理**：
 - 初始化失败：`failed`，不影响其他插件；`/plugins` 可看到错误；不重试。
@@ -436,14 +436,15 @@ JSON 对象，字段名区分大小写（驼峰）；未知字段被忽略。
 | `hook_error` | 内核 | `{event, plugin, error}` |
 | `retry` | 内核 | `{attempt, kind, status, delayMs}` |
 | `compaction` | 内核 | `{keptFromSeq, summaryChars, removedMessages, seq}` |
+| `message_end` | 内核 | `{original, final}`（仅当钩子修改了助手消息） |
 | 插件自定义 | 插件（`audit.logEvent`） | 任意 |
 
 ## 10. 环境变量、安全与密钥
 内核启动插件时**清空环境变量**，只透传白名单与 manifest 的 `env`：
 - 白名单：`PATH`、`HOME`、`TMPDIR`、`TMP`、`TEMP`、`LANG`、`LC_ALL`、`LC_CTYPE`、`LC_MESSAGES`、`USER`、`LOGNAME`、`SHELL`；Windows 额外有 `SYSTEMROOT`、`WINDIR`、`COMSPEC`、`PATHEXT`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`、`PROGRAMDATA`、`NUMBER_OF_PROCESSORS`。
-- manifest 的 `env` 列出额外要透传的变量名（变量不存在则忽略）；不会读取或转发 `MINI_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY` 等任何密钥，也不会把 API key 作为参数、设置或环境变量交给插件。
+- manifest 的 `env` 列出额外要透传的变量名（变量不存在则忽略）。之后内核再过滤密钥变量：`MINI_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`--api-key-env` 指定的变量名，以及任何以 `_API_KEY`、`_SECRET`、`_TOKEN` 结尾的名字（大小写不敏感）即使写在 manifest 的 `env` 中也不会注入；内核也不会把 API key 作为参数、设置或环境变量交给插件。
 - 因此插件**拿不到**模型 API key；需要调用模型时用 host 方法 `llm.complete`，由内核代为调用并计费/审计。不要把密钥写进 manifest、settings 或插件目录；插件应以内核传入的 `ctx.dataDir`/`sessionId` 定位数据，不要依赖 `$HOME` 下的隐藏目录（除非确实需要用户级配置）。
-- 插件是**受信任的本地代码**：内核没有插件沙箱，插件以与内核相同的用户权限运行，可访问文件系统与网络。只安装你信任的插件；第三方插件建议先阅读源码，并可用 `--plugin`/`--plugin-dir` 做隔离实验。
+- 插件是**受信任的本地代码**：内核没有插件沙箱，插件以与内核相同的用户权限运行，可访问文件系统、网络与宿主环境（包括 `/proc/<ppid>/environ`）；环境白名单不是隔离边界。只安装你信任的插件；第三方插件建议先阅读源码。
 - 插件进程的 stderr 会被内核转发到终端（带 `[id]` 前缀），不要把敏感信息打到 stderr。
 
 ## 11. 用 Rust SDK 写插件
@@ -554,7 +555,7 @@ pub trait Plugin: Default + 'static {
 | `Host` | `llm_complete(purpose, &[LlmMessage], max_tokens: Option<u32>) -> Result<LlmResponse, HostError>`；`get_context() -> Result<ContextSnapshot, HostError>`；`get_context_usage() -> Result<ContextUsage, HostError>`；`session_compact(summary, kept_from_seq) -> Result<(), HostError>`；`ui_confirm(title, message: Option<&str>) -> Result<bool, HostError>`；`ui_notify(message, level: Option<&str>)`；`audit_log_event(kind, &Value)`；`is_cancelled() -> bool`；`Host::dummy()`（单元测试用，host 调用返回 `-32002`） |
 | 辅助类型 | `LlmMessage::user/assistant`；`LlmResponse { text, usage: Option<Usage> }`；`Usage { input_tokens, output_tokens }`；`ContextUsage { tokens, context_window, percent }`；`ContextSnapshot { messages: Vec<Value>, message_seqs: Vec<Option<u64>>, usage }`；`HostError { code: i64, message: String }` |
 
-注意：SDK 的 `Host` 请求是同步的，插件主线程单线程串行处理内核请求，因此**长耗时的 `tool`/`event`/`command` 处理会阻塞该插件收到的后续请求**（取消通知只设置标志；处理器不轮询 `is_cancelled()` 时，取消要等处理器返回后才生效）。官方 `tool-bash` 因此把阻塞执行放在子线程并轮询取消标志；做长耗时工具时可参考 `crates/plugins/plugin-tool-bash/src/lib.rs`。
+注意：SDK 的 `Host` 请求是同步的，插件主线程单线程串行处理内核请求，因此**长耗时的 `tool`/`event`/`command` 处理会阻塞该插件收到的后续请求**（取消通知只设置标志；处理器不轮询 `is_cancelled()` 时，取消要等处理器返回后才生效）。官方 `tool-bash` 因此把阻塞执行放在子线程并轮询取消标志：默认超时 120 秒，超时或取消时向进程组发送 SIGKILL；主命令退出后最多等 0.5 秒让 stdout/stderr 关闭，若后台子进程仍持有管道则向进程组发送 SIGKILL 并再等最多 0.5 秒，逃逸出进程组的后代不会被杀或等待。做长耗时工具时可参考 `crates/plugins/plugin-tool-bash/src/lib.rs`。
 
 ## 12. 调试与排错
 1. **先看 stderr**：插件写 stderr 的内容会以 `[<id>] ` 前缀实时出现在终端（REPL/print/command 模式均是）。把关键分支、初始化参数、返回的 patch 打到 stderr 是最快的调试方式。
@@ -578,8 +579,8 @@ pub trait Plugin: Default + 'static {
 - **工具结果面向模型**：`content` 用简洁英文；需要给用户看的说明放 `ui.notify`。工具失败用 `isError: true` 或 `ToolOutcome::err`，把可操作的错误信息写进 `content`，不要直接让插件崩溃。
 - **命名**：工具名保持 `^[A-Za-z0-9_-]{1,64}$` 且全局唯一（前缀化，如 `mytool_*`）；命令名避开内置命令（`help`、`status`、`sessions`、`tools`、`plugins`、`new`、`resume`、`context`、`export`、`compress`、`quit`）和 `exit`。
 - **事件处理要快**：`context`/`tool_result` 等钩子有 180 秒超时，按加载序同步执行；耗时操作（如 `llm.complete`）应设合理上限并处理失败。`context` 事件里调用 `session.compact` 后不要同时返回 `messages`（会被忽略）。多个插件订阅同一事件时按 `(order, 目录名)` 排序，先运行插件的结果传给后运行插件。
-- **权限插件是建议的安全边界**：`permission` 默认关闭；启用后对 `ask` 列表中的工具（默认 `bash`/`write`/`edit`，可配置）逐一 `ui.confirm`，非 REPL 模式自动拒绝。第三方插件若提供危险工具，建议同时提供/建议用户启用权限插件，或在自己的 `tool_call` 钩子里做限制。
-- **持久化**：写到 `<dataDir>/plugins/<你的 id>/`（必要时 `create_dir_all`）；文件名按 `sessionId` 区分；写临时文件再 rename，避免半写。不要依赖进程退出时保存（崩溃会丢）。
+- **权限插件是确认层，不是安全边界**：`permission` 默认关闭；启用后对 `ask` 列表中的工具（默认 `bash`/`write`/`edit`，可配置）逐一 `ui.confirm`，非 REPL 模式自动拒绝。第三方插件若提供危险工具，建议同时提供/建议用户启用权限插件，或在自己的 `tool_call` 钩子里做限制。
+- **持久化**：写到 `<dataDir>/plugins/<你的 id>/`（必要时 `create_dir_all`）；文件名按 `sessionId` 区分；写临时文件再 rename，避免半写。官方 `ctx-compress` 与 `usage` 已采用临时文件 + rename 的原子写；`ctx-compress` 读取失败的状态文件会改名为 `.corrupt` 后重新开始。不要依赖进程退出时保存（崩溃会丢）。
 - **不要在插件里缓存配置/密钥**：`settings` 在启动时下发；密钥通过 `llm.complete` 间接使用，插件不应尝试读取环境变量中的密钥（内核也不会传）。
 - **协议版本与兼容**：`initialize` 必须回 `protocolVersion: 1`；内核 `coreVersion` 当前为 `0.2.0-alpha.1`，未来协议升级会提高版本号，届时内核会拒绝不匹配的插件（`unsupported protocol version`）。插件应检查 `coreVersion` 以兼容未来变化，但不要因小版本差异拒绝初始化。不要在 `initialize` 回复中注册成百上千个工具/命令（会进入模型请求与 `/help` 输出）；工具 schema 保持精简。
 - **协议限制**：不支持插件间直接通信；不支持插件向内核注册新的 host 方法；不支持热重载（改插件需重启内核）；内核不向插件推送模型流式增量（`message_end` 在整条助手消息完成后触发）；`context` 里不能出现 `system` 消息；同一插件的内核请求串行处理。
@@ -592,11 +593,11 @@ pub trait Plugin: Default + 'static {
 | `tool-read` / `tool-write` / `tool-edit` / `tool-bash` | 是 | `{}` | 工具注册、参数校验、`ToolOutcome::err`、超时与取消（`tool-bash`）、输出截断 |
 | `tool-ls` / `tool-grep` / `tool-find` | 否 | `{}` | 同上 |
 | `ctx-truncate` | 是 | `{"maxChars": 30000}` | `tool_result` 的 patch 写法、`settings`、`audit.logEvent` |
-| `ctx-summary` | 是 | `{"thresholdPercent": 80, "keepRecentMessages": 6, "summaryMaxTokens": 1024}` | `context` 事件、`llm.complete`、`session.compact`、`/compact` 命令、状态持久化 |
-| `ctx-compress` | 否 | `{}` | 复杂 `context` 重写、可逆压缩工具集、`/compress` |
+| `ctx-summary` | 是 | `{"thresholdPercent": 80, "keepRecentMessages": 6, "summaryMaxTokens": 1024}` | `context` 事件、`llm.complete`、`session.compact`（compaction 条目与审计由内核持久化）、`/compact` 命令 |
+| `ctx-compress` | 否 | `{}` | 复杂 `context` 重写、可逆压缩工具集、原子写状态（`/compress` 由内核内置命令驱动） |
 | `retry` | 是 | `{"maxAttempts": 5, "baseDelayMs": 1000, "maxDelayMs": 30000}` | `provider_error` 的 `action`/`delayMs`、`Retry-After`、`settings` |
 | `permission` | 否 | `{"ask": ["bash", "write", "edit"], "allow": []}` | `tool_call` 阻止、`ui.confirm` fail closed、`ask`/`allow` 配置 |
-| `usage` | 否 | `{}` | `turn_end` 统计、按会话写文件、`/usage` 命令 |
+| `usage` | 否 | `{}` | `turn_end` 统计、原子写按会话文件、`/usage` 命令 |
 
 官方插件的行为细节见 [README.md](README.md) 的“插件体系”与各功能章节；插件作者可以直接运行 `mini-harness --enable usage --enable permission --command plugins` 观察启用后的 `/plugins` 输出，或阅读上述源码。
 
