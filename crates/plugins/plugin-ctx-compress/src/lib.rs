@@ -1,4 +1,4 @@
-//! `plugin-ctx-compress` — reversible context compression for mini-harness v0.2.
+//! `plugin-ctx-compress` — reversible context compression for mini-harness.
 //!
 //! Reversible context compression exposed as a plugin.
 //! The original messages are never deleted: they live in `raw` (seq → message)

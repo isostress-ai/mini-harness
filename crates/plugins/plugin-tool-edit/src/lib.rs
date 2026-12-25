@@ -1,4 +1,4 @@
-//! `plugin-tool-edit` — the `edit` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-edit` — the `edit` tool, exposed as a mini-harness plugin.
 //!
 //! Moved from the built-in `EditTool`:
 //! same parameter schema, exact-match uniqueness rules, output text and error

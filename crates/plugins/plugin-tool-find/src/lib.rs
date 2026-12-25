@@ -1,4 +1,4 @@
-//! `plugin-tool-find` — the `find` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-find` — the `find` tool, exposed as a mini-harness plugin.
 //!
 //! Moved from the built-in `FindTool`:
 //! same parameter schema, recursive traversal (skipping `.git`), glob matching
