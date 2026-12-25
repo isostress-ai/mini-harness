@@ -1,4 +1,4 @@
-//! `plugin-tool-ls` — the `ls` tool, exposed as a mini-harness v0.2 plugin.
+//! `plugin-tool-ls` — the `ls` tool, exposed as a mini-harness plugin.
 //!
 //! Moved from the built-in `LsTool`:
 //! same parameter schema, sorted directory listing (directories end in `/`,
