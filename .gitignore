@@ -1,7 +1,6 @@
 /target
 /dist/
 /data/
-/docs/
 .env
 *.bak
 *.orig
