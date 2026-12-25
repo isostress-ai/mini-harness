@@ -18,7 +18,7 @@ Please do **not** open a public issue for security problems.
 Use GitHub's private vulnerability reporting:
 使用 GitHub 私密漏洞报告：
 
-<https://github.com/isostress-ai/mini-harness/security/advisories/new>
+<https://github.com/isostress/mini-harness/security/advisories/new>
 
 Or open the repository **Security** tab and choose **Report a vulnerability**.
 或在仓库 **Security** 页面选择 **Report a vulnerability**。
