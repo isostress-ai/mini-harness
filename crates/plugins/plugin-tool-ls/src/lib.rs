@@ -99,7 +99,7 @@ mod tests {
     fn init() -> Init {
         Init {
             protocol_version: 1,
-            core_version: "0.2.0-alpha.1".into(),
+            core_version: "0.1.0-alpha.1".into(),
             cwd: "work".into(),
             data_dir: "work/data".into(),
             session_id: "s1".into(),
