@@ -726,6 +726,26 @@ fn resume_error_paths() {
     assert!(!data.join("evil.json").exists(), "traversal must not write outside sessions/");
     assert!(!temp.path().join("evil.json").exists());
 
+    // Commands that open an explicit session validate the id before anything
+    // else, so context/export cannot be used to probe arbitrary paths either.
+    for args in [
+        ["--resume", "../evil", "--command", "context"],
+        ["--resume", "../evil", "--command", "export json -"],
+        ["--session", "../evil", "--command", "context"],
+        ["--session", "../evil", "--command", "export json -"],
+    ] {
+        let out = run_official_offline(&data, &args);
+        assert_eq!(out.status.code(), Some(1), "args: {args:?}");
+        assert_eq!(stdout(&out), "", "args: {args:?}");
+        assert_eq!(
+            stderr(&out),
+            "error: session id may only contain letters, digits, '-' and '_'\n",
+            "args: {args:?}"
+        );
+    }
+    assert!(!data.join("evil.json").exists());
+    assert!(!temp.path().join("evil.json").exists());
+
     // Future schema is refused rather than silently misread.
     let future = run_official_offline(&data, &["--resume", "future", "-p", "hi"]);
     assert_eq!(future.status.code(), Some(1));
@@ -1288,4 +1308,69 @@ fn command_mode_is_session_free() {
     // Across every command above, no session or audit artefacts appeared.
     assert!(!data.join("sessions").exists(), "sessions dir must not exist");
     assert!(!data.join("audit").exists(), "audit dir must not exist");
+}
+
+/// Credentials embedded in the base URL (userinfo and query) must never reach
+/// the audit log, the session file, the exported report or `/context` output.
+#[test]
+fn endpoint_secrets_are_redacted_in_audit_and_export() {
+    let temp = TempDir::new("endpoint-redaction");
+    let data = temp.data_dir();
+    let data_arg = data.to_str().expect("utf-8 data dir");
+    let mock = MockServer::start(vec![final_sse("redacted")]);
+    let base = mock.base_url();
+    let authority = base
+        .strip_prefix("http://")
+        .and_then(|rest| rest.strip_suffix("/v1"))
+        .expect("mock base url has http://<host>:<port>/v1 shape");
+    let raw_url = format!("http://user:topsecret@{authority}/v1?api_key=sk-topsecret");
+
+    let output = run_clean(
+        &[
+            "--data-dir",
+            data_arg,
+            "--provider",
+            "openai",
+            "--base-url",
+            &raw_url,
+            "--model",
+            "mock",
+            "-p",
+            "hi",
+        ],
+        &[],
+    );
+    assert!(
+        output.status.success(),
+        "request with userinfo/query base URL failed; stderr: {}",
+        stderr(&output)
+    );
+    assert_eq!(stdout(&output), "redacted\n");
+    assert_eq!(mock.requests().len(), 1);
+    let sid = session_id_from_output(&stderr(&output));
+
+    let expected_endpoint = format!("http://{authority}/v1");
+    let report = export_stdout(&data, &sid);
+    let endpoint = report["requests"][0]["endpoint"]
+        .as_str()
+        .unwrap_or("");
+    assert_eq!(endpoint, expected_endpoint, "report endpoint must be redacted");
+
+    let audit_path = data.join("audit").join(format!("{sid}.jsonl"));
+    let session_path = data.join("sessions").join(format!("{sid}.json"));
+    let audit_text = fs::read_to_string(&audit_path).expect("read audit log");
+    let session_text = fs::read_to_string(&session_path).expect("read session file");
+    let report_text = serde_json::to_string(&report).expect("serialize report");
+    let context = context_text(&data, &sid);
+    for (label, text) in [
+        ("audit", audit_text),
+        ("session", session_text),
+        ("report", report_text),
+        ("context", context),
+    ] {
+        assert!(
+            !text.contains("topsecret") && !text.contains("sk-"),
+            "{label} leaked credentials from the base URL:\n{text}"
+        );
+    }
 }
