@@ -1,0 +1,15 @@
+[package]
+name = "mini-harness-runtime"
+version = "0.1.0-alpha.1"
+edition = "2021"
+description = "Agent loop, tool routing, audit and compaction for mini-harness."
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
+mini-harness-core = { path = "../mini-harness-core" }
+mini-harness-host = { path = "../mini-harness-host" }
+mini-harness-protocol = { path = "../mini-harness-protocol" }
+mini-harness-provider = { path = "../mini-harness-provider" }
+mini-harness-report = { path = "../mini-harness-report" }
+mini-harness-session = { path = "../mini-harness-session" }

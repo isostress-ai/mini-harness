@@ -6,7 +6,7 @@
 //! plugin host); tools, context management, retry, permissions, usage and
 //! reporting live in plugins under `crates/plugins/`.
 
-pub mod agent;
+pub use mini_harness_runtime as agent;
 pub use mini_harness_core::{config, estimate, util};
 pub use mini_harness_host as plugin_host;
 pub use mini_harness_protocol as protocol;

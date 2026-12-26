@@ -6,18 +6,18 @@
 //! policy, permissions and usage statistics are contributed by plugins over
 //! the JSON-RPC host protocol.
 
-use crate::config::PluginsConfig;
-use crate::estimate::{usage_value, DEFAULT_CONTEXT_WINDOW};
-use crate::plugin_host::{
+use mini_harness_core::config::PluginsConfig;
+use mini_harness_core::estimate::{usage_value, DEFAULT_CONTEXT_WINDOW};
+use mini_harness_host::{
     Conn, HostApi, Manager, PluginInfo, RpcError, StartOptions, COMMAND_TIMEOUT_MS,
     EVENT_TIMEOUT_MS, TOOL_TIMEOUT_MS,
 };
-use crate::protocol::{
+use mini_harness_protocol::{
     merge_patch, BUILTIN_COMMAND_NAMES, ERR_CANCELLED, ERR_INTERNAL,
     ERR_METHOD_NOT_FOUND, PluginManifest,
 };
-use crate::session::{save_session, SessionFile};
-use crate::util::{print_line, sanitize_endpoint};
+use mini_harness_session::{save_session, SessionFile};
+use mini_harness_core::util::{print_line, sanitize_endpoint};
 use mini_harness_provider::{
     ChatRequest, ChatResponse, ErrorKind, Message, Provider, StreamEvent, ToolCall,
     ToolSpec, Usage,
@@ -132,7 +132,7 @@ impl HostState {
     }
 }
 
-/// Adapter used by [`crate::plugin_host::Conn`] to call back into the kernel.
+/// Adapter used by [`mini_harness_host::Conn`] to call back into the kernel.
 struct KernelHost {
     shared: Arc<Mutex<HostState>>,
 }
@@ -563,7 +563,7 @@ impl Agent {
         options: RuntimeOptions,
     ) -> Result<Self, String> {
         if !session.id.is_empty() {
-            crate::session::validate_id(&session.id)?;
+            mini_harness_session::validate_id(&session.id)?;
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let data_dir = options.data_dir.clone();
@@ -871,7 +871,7 @@ impl Agent {
             &st.session.to_value(),
             &audit_lines,
             st.context_window,
-            &crate::util::now_iso(),
+            &mini_harness_core::util::now_iso(),
         )
     }
 
