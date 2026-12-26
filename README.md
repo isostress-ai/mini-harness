@@ -16,6 +16,7 @@
 - [构建与发布](docs/build-and-release.md)：打包脚本与校验
 - [从旧版升级](docs/upgrading.md)
 - [已知限制](docs/known-limits.md)
+- [更新日志](CHANGELOG.md)：按版本记录值得注意的变更
 - [插件协议与开发](PLUGINS.md)
 - [安全策略](SECURITY.md)
 
