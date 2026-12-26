@@ -49,7 +49,7 @@ cargo build --release --workspace
 
 | 文件 | 说明 |
 |---|---|
-| `target/release/mini-harness` | 主程序（内核 + CLI + REPL + 库） |
+| `target/release/mini-harness` | 主程序：CLI + REPL 入口；同 crate 也是 `mini_harness` 库 facade，重新导出运行时、插件宿主、会话等库 crate |
 | `target/release/mini-harness-ext` | 官方插件统一入口：`mini-harness-ext <plugin-id>` |
 | `plugins/<id>/plugin.json` | 13 个官方插件的 manifest（供运行时发现） |
 
@@ -286,7 +286,21 @@ plugins: 7/13 enabled, 7 running
 
 ## 开发与测试
 
-仓库是 Cargo workspace（`resolver = "2"`）：`crates/mini-harness`（内核、CLI、REPL、插件宿主、会话、审计，bin + lib）、`crates/mini-harness-ext`（官方插件统一入口）、`crates/plugin-sdk`（插件 SDK）、`crates/mini-harness-provider`（OpenAI / Anthropic / DeepSeek provider）、`crates/mini-harness-report`（`/export` 报告生成）、`crates/plugins/plugin-*`（13 个官方插件）；运行时发现使用 `plugins/<id>/plugin.json`，发行包脚本为 `scripts/package.sh`。
+仓库是 Cargo workspace（`resolver = "2"`）：内核拆分为多个库 crate，由 `crates/mini-harness` 作为 facade 与 CLI/REPL 入口统一导出，库用户仍使用 `mini_harness::*` 路径。各 crate：
+
+- `crates/mini-harness`：facade + CLI/REPL（bin + lib）；重新导出 `agent`、`plugin_host`、`session`、`protocol` 与 `config` / `estimate` / `util`，以及常用类型和超时常量。
+- `crates/mini-harness-runtime`：对话循环、agent、事件、取消、审计与 `session.compact` 压缩落盘（`mini_harness::agent`）。
+- `crates/mini-harness-host`：插件发现、启动、JSON-RPC 传输与超时（`mini_harness::plugin_host`）。
+- `crates/mini-harness-core`：配置、上下文估算与通用工具（`mini_harness::config` / `estimate` / `util`）。
+- `crates/mini-harness-session`：会话读写、schema 2 与 v1 迁移（`mini_harness::session`）。
+- `crates/mini-harness-protocol`：协议常量、JSON-RPC envelope、manifest 与 patch（`mini_harness::protocol`）。
+- `crates/mini-harness-provider`：OpenAI / Anthropic / DeepSeek provider。
+- `crates/mini-harness-report`：审计日志读写、`/context` 摘要与 `/export` 报告生成。
+- `crates/mini-harness-ext`：官方插件统一入口。
+- `crates/plugin-sdk`：插件 Rust SDK。
+- `crates/plugins/plugin-*`：13 个官方插件；运行时发现使用 `plugins/<id>/plugin.json`。
+
+发行包脚本为 `scripts/package.sh`；新增插件指引见下。
 
 常用命令：
 

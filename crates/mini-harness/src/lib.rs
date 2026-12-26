@@ -1,10 +1,12 @@
-//! Mini Harness kernel — plugin-based minimal agent runtime.
+//! Mini Harness — plugin-based minimal agent runtime (facade + CLI).
 //!
-//! The crate is BOTH the `mini-harness` binary and a library: the CLI in
-//! `main.rs` is a thin shell over [`Agent`] and the public modules below.
-//! The kernel keeps only the invariants (provider, loop, session, audit,
-//! plugin host); tools, context management, retry, permissions, usage and
-//! reporting live in plugins under `crates/plugins/`.
+//! The crate is BOTH the `mini-harness` binary and the library facade
+//! (`mini_harness`): the CLI and REPL in `main.rs` are a thin shell over
+//! [`Agent`], and the public modules below re-export the workspace library
+//! crates (`mini-harness-runtime`, `mini-harness-host`, `mini-harness-session`,
+//! `mini-harness-protocol`, `mini-harness-core`). Tools, context management,
+//! retry, permissions and usage live in plugins under `crates/plugins/`;
+//! audit and report formatting live in `mini-harness-report`.
 
 pub use mini_harness_runtime as agent;
 pub use mini_harness_core::{config, estimate, util};

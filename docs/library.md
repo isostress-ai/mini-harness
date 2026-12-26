@@ -1,6 +1,6 @@
 # 库模式
 
-`mini-harness` crate 同时是库（`mini_harness`），CLI 只是其薄封装。最小用法无需插件与数据目录。在 `Cargo.toml` 中依赖 `mini-harness` 与 `mini-harness-provider`（本地路径为 `crates/mini-harness` 与 `crates/mini-harness-provider`）：
+`mini-harness` crate 既提供 CLI/REPL 二进制，也作为库 facade（`mini_harness`），CLI 只是其薄封装。内部实现拆分为 `mini-harness-runtime`（`agent`）、`mini-harness-host`（`plugin_host`）、`mini-harness-session`（`session`）、`mini-harness-protocol`（`protocol`）、`mini-harness-core`（`config` / `estimate` / `util`）以及 `mini-harness-provider`、`mini-harness-report` 等库 crate；facade 重新导出上述五个别名模块（`agent` / `plugin_host` / `session` / `protocol` 与 `config` / `estimate` / `util`）及常用类型，因此 `mini_harness::*` 路径与下例保持不变（各 crate 职责见 [README.md](../README.md) 的“开发与测试”一节）。最小用法无需插件与数据目录。在 `Cargo.toml` 中依赖 `mini-harness` 与 `mini-harness-provider`（本地路径为 `crates/mini-harness` 与 `crates/mini-harness-provider`）：
 
 ```rust
 use mini_harness::{Agent, Event};
