@@ -7,12 +7,10 @@
 //! reporting live in plugins under `crates/plugins/`.
 
 pub mod agent;
-pub mod config;
-pub mod estimate;
+pub use mini_harness_core::{config, estimate, util};
 pub mod plugin_host;
 pub use mini_harness_protocol as protocol;
 pub mod session;
-pub mod util;
 
 pub use agent::{Agent, Event, RuntimeOptions, DEFAULT_MAX_RETRY_ATTEMPTS};
 pub use estimate::DEFAULT_CONTEXT_WINDOW;
