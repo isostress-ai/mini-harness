@@ -10,7 +10,7 @@ pub mod agent;
 pub mod config;
 pub mod estimate;
 pub mod plugin_host;
-pub mod protocol;
+pub use mini_harness_protocol as protocol;
 pub mod session;
 pub mod util;
 
