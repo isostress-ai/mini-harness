@@ -56,7 +56,7 @@ fi
 # mini-harness package and fall back to parsing the root manifest directly.
 VERSION="$(cargo pkgid -p mini-harness 2>/dev/null | sed -n 's/.*#//p' || true)"
 if [ -z "$VERSION" ]; then
-  VERSION="$(awk '/^\[workspace\.package\]/{ f=1; next } /^\[/{ f=0 } f && /^version = "/{ gsub(/^version = |"$/, "", $0); print; exit }' Cargo.toml)"
+  VERSION="$(awk '/^\[workspace\.package\]/{ f=1; next } /^\[/{ f=0 } f && /^version = "/{ gsub(/^version = "|"$/, "", $0); print; exit }' Cargo.toml)"
 fi
 if [ -z "$VERSION" ]; then
   echo "error: cannot read mini-harness version from the workspace (Cargo.toml [workspace.package])" >&2
