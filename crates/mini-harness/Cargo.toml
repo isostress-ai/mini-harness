@@ -15,4 +15,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ctrlc = "3"
 mini-harness-provider = { path = "../mini-harness-provider" }
+mini-harness-protocol = { path = "../mini-harness-protocol" }
 mini-harness-report = { path = "../mini-harness-report" }
