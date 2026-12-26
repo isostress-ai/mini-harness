@@ -7,7 +7,7 @@
 //! reporting live in plugins under `crates/plugins/`.
 
 pub mod agent;
-pub mod config;
+pub use mini_harness_core::config;
 pub mod estimate;
 pub mod plugin_host;
 pub use mini_harness_protocol as protocol;
