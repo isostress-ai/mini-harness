@@ -1,4 +1,4 @@
-//! `mini-harness` CLI — a thin shell over the kernel library.
+//! `mini-harness` CLI — a thin shell over the library.
 
 use clap::{Parser, ValueEnum};
 use mini_harness::agent::split_command;
