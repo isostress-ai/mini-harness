@@ -379,6 +379,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "clap",
  "ctrlc",
+ "mini-harness-protocol",
  "mini-harness-provider",
  "mini-harness-report",
  "serde",
@@ -406,6 +407,14 @@ dependencies = [
 
 [[package]]
 name = "mini-harness-plugin-sdk"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mini-harness-protocol"
 version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
