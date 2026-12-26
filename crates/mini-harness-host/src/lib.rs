@@ -7,9 +7,9 @@
 //! the kernel (`llm.complete`, `ctx.getContext`, ...) are handled on a helper
 //! thread so the reader never stops draining responses.
 
-use crate::config::{merge_settings, PluginsConfig};
-pub use crate::protocol::{CommandInfo, PluginManifest, RpcError};
-use crate::protocol::{
+use mini_harness_core::config::{merge_settings, PluginsConfig};
+pub use mini_harness_protocol::{CommandInfo, PluginManifest, RpcError};
+use mini_harness_protocol::{
     notification_line, request_line, valid_tool_name,
     ALLOWED_EVENTS, BUILTIN_COMMAND_NAMES, CORE_VERSION, ERR_CANCELLED, ERR_INTERNAL,
     ERR_UNAVAILABLE, MAX_LINE_BYTES, PROTOCOL_VERSION,
@@ -1150,7 +1150,7 @@ fn is_secret_env_name(name: &str, secret_env: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::PluginsConfig;
+    use mini_harness_core::config::PluginsConfig;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);

@@ -8,7 +8,7 @@
 
 pub mod agent;
 pub use mini_harness_core::{config, estimate, util};
-pub mod plugin_host;
+pub use mini_harness_host as plugin_host;
 pub use mini_harness_protocol as protocol;
 pub use mini_harness_session as session;
 

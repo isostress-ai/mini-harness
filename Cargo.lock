@@ -380,6 +380,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "mini-harness-core",
+ "mini-harness-host",
  "mini-harness-protocol",
  "mini-harness-provider",
  "mini-harness-report",
@@ -415,6 +416,16 @@ dependencies = [
  "plugin-tool-read",
  "plugin-tool-write",
  "plugin-usage",
+]
+
+[[package]]
+name = "mini-harness-host"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "mini-harness-core",
+ "mini-harness-protocol",
+ "mini-harness-provider",
+ "serde_json",
 ]
 
 [[package]]
