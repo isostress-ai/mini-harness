@@ -1,0 +1,12 @@
+[package]
+name = "mini-harness-host"
+version = "0.1.0-alpha.1"
+edition = "2021"
+description = "Plugin discovery, process lifecycle and JSON-RPC transport for mini-harness."
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
+mini-harness-core = { path = "../mini-harness-core" }
+mini-harness-provider = { path = "../mini-harness-provider" }
+mini-harness-protocol = { path = "../mini-harness-protocol" }
