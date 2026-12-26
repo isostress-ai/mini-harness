@@ -3,6 +3,7 @@
 #
 # Usage:
 #   scripts/package.sh
+#   scripts/package.sh --print-version   print the resolved version and exit
 #
 # Output:
 #   dist/mini-harness-<version>-<os>-<arch>/        bundle directory
@@ -50,10 +51,21 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/mini-harness/Cargo.toml | head -n 1)"
+# The version lives in the root manifest's [workspace.package] section and is
+# inherited by every crate; ask Cargo for the resolved version of the
+# mini-harness package and fall back to parsing the root manifest directly.
+VERSION="$(cargo pkgid -p mini-harness 2>/dev/null | sed -n 's/.*#//p' || true)"
 if [ -z "$VERSION" ]; then
-  echo "error: cannot read mini-harness version from crates/mini-harness/Cargo.toml" >&2
+  VERSION="$(awk '/^\[workspace\.package\]/{ f=1; next } /^\[/{ f=0 } f && /^version = "/{ gsub(/^version = |"$/, "", $0); print; exit }' Cargo.toml)"
+fi
+if [ -z "$VERSION" ]; then
+  echo "error: cannot read mini-harness version from the workspace (Cargo.toml [workspace.package])" >&2
   exit 1
+fi
+
+if [ "${1:-}" = "--print-version" ]; then
+  printf '%s\n' "$VERSION"
+  exit 0
 fi
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
