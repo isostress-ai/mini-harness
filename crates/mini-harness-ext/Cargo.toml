@@ -1,6 +1,6 @@
 [package]
 name = "mini-harness-ext"
-version = "0.1.0-alpha.1"
+version.workspace = true
 edition = "2021"
 description = "Official plugin runner for mini-harness."
 license = "MIT"

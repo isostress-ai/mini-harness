@@ -1,6 +1,6 @@
 # mini-harness
 
-**mini-harness** 是一个命令行 AI 编程 agent：内核负责对话循环与插件宿主，工具、上下文管理、重试、权限与用量等能力由插件提供；模型服务通过兼容协议接入。当前版本：**0.1.0-alpha.1**（插件体系、会话 v2、审计与导出）。
+**mini-harness** 是一个命令行 AI 编程 agent：内核负责对话循环与插件宿主，工具、上下文管理、重试、权限与用量等能力由插件提供；模型服务通过兼容协议接入。当前版本：**0.1.0-alpha.1**。
 
 - 仓库：<https://github.com/isostress/mini-harness>
 - 插件协议与开发：[PLUGINS.md](PLUGINS.md)

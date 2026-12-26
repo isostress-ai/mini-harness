@@ -17,3 +17,17 @@ jobs:
         run: cargo build --workspace --locked
       - name: Test workspace
         run: cargo test --workspace --locked
+      - name: Check release script version resolution
+        run: |
+          script_version="$(./scripts/package.sh --print-version)"
+          fallback_version="$(RUSTUP_TOOLCHAIN=definitely-not-installed ./scripts/package.sh --print-version)"
+          binary_version="$(./target/debug/mini-harness --version | awk '{print $2}')"
+          echo "package script version: $script_version; fallback version: $fallback_version; binary version: $binary_version"
+          if [ "$script_version" != "$binary_version" ]; then
+            echo "error: package script version '$script_version' does not match binary version '$binary_version'" >&2
+            exit 1
+          fi
+          if [ "$fallback_version" != "$binary_version" ]; then
+            echo "error: package script fallback version '$fallback_version' does not match binary version '$binary_version'" >&2
+            exit 1
+          fi

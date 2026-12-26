@@ -1,6 +1,6 @@
 [package]
 name = "mini-harness-provider"
-version = "0.1.0-alpha.1"
+version.workspace = true
 edition = "2021"
 description = "Model providers and wire types for mini-harness."
 license = "MIT"
