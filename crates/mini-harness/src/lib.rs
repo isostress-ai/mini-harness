@@ -10,7 +10,7 @@ pub mod agent;
 pub use mini_harness_core::{config, estimate, util};
 pub mod plugin_host;
 pub use mini_harness_protocol as protocol;
-pub mod session;
+pub use mini_harness_session as session;
 
 pub use agent::{Agent, Event, RuntimeOptions, DEFAULT_MAX_RETRY_ATTEMPTS};
 pub use estimate::DEFAULT_CONTEXT_WINDOW;

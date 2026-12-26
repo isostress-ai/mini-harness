@@ -1,0 +1,12 @@
+[package]
+name = "mini-harness-session"
+version = "0.1.0-alpha.1"
+edition = "2021"
+description = "Session file storage, schema migration and validation for mini-harness."
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+mini-harness-core = { path = "../mini-harness-core" }
+mini-harness-provider = { path = "../mini-harness-provider" }

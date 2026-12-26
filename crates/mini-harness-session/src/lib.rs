@@ -5,7 +5,7 @@
 //! becomes a synthetic `user` message (seq `null`) followed by every message
 //! entry with `seq >= keptFromSeq`.
 
-use crate::util::now_secs;
+use mini_harness_core::util::now_secs;
 use mini_harness_provider::Message;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
