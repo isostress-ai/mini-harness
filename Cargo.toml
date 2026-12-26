@@ -8,6 +8,7 @@ members = [
   "crates/mini-harness-protocol",
   "crates/mini-harness-report",
   "crates/mini-harness-session",
+  "crates/mini-harness-runtime",
   "crates/plugin-sdk",
   "crates/plugins/*",
 ]

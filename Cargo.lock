@@ -384,6 +384,7 @@ dependencies = [
  "mini-harness-protocol",
  "mini-harness-provider",
  "mini-harness-report",
+ "mini-harness-runtime",
  "mini-harness-session",
  "serde",
  "serde_json",
@@ -457,6 +458,19 @@ dependencies = [
 name = "mini-harness-report"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "mini-harness-runtime"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "mini-harness-core",
+ "mini-harness-host",
+ "mini-harness-protocol",
+ "mini-harness-provider",
+ "mini-harness-report",
+ "mini-harness-session",
  "serde_json",
 ]
 
